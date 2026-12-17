@@ -68,3 +68,34 @@ tests/<Module>/           GoogleTest suites mirroring module layout
 examples/                 NativeExample now; Unity/Unreal wrappers at M13/M14
 cmake/                    PMSDKCompilerOptions.cmake, package config template
 ```
+
+## PMTrack - tabletop perception module (2026-12-17, D-060; skeleton)
+
+**Purpose.** PMTrack is the native perception module for PMArtGen (top-down projector + OAK camera tabletop): it turns
+camera frames into tracked tabletop objects (cards, books, molds) in table coordinates. Independent product/DLL like
+HoloTrack (D-029): target `pmtrack`, output `PMTrackSDK`, no link to `pmsdk`. Option `PMTRACK_BUILD` (default OFF).
+Design: PMArtGen repo `docs/02_Implementation_Plan.md` section 3 (PMTrack), section 3.6 (C API); cards M1-07 (this
+skeleton), M2-02 (threading/snapshots) onward in `docs/04_Task_Breakdown.md`.
+
+**Layout (HoloTrack convention: public headers in the shared `include/` root).**
+```
+include/PMTrack/Core/{Export.h,Version.h}      PMTRACK_API macro; module version 0.1.0
+include/PMTrack/C_API/{Types.h,TrackerAPI.h}   the stable C ABI (pmt_* functions, POD structs)
+pmtrack/src/C_API/TrackerAPI.cpp               implementation (stdlib only)
+pmtrack/tests/{ApiTests,LayoutTests}.cpp       GoogleTest: behaviour + ABI layout pins
+```
+
+**C API conventions (same as HoloTrack).** Flat C, opaque `pmt_tracker_t*` with create/destroy (destroy ignores null),
+`pmt_status_t` return codes, per-thread last-error string (`pmt_get_last_error`, never null), fixed-width POD structs
+with fixed char arrays (no pointers in structs), 32-bit enums, no exceptions across the boundary (catch-all ->
+`PMT_ERROR_UNKNOWN`), bounded NUL-terminated string copies. No events: consumers diff consecutive snapshots. Struct
+sizes/offsets are pinned in `LayoutTests.cpp` because the C# P/Invoke binding mirrors them byte for byte.
+
+**Skeleton status.** Working: version, last error, `pmt_config_default`, create (copies + validates the config)/destroy,
+argument validation of `get_objects`/`get_stats`. Stubs: `start`/`stop` return `PMT_ERROR_DEVICE` ("not implemented in
+skeleton"), `latest_seq` 0, `get_objects` count 0, `get_stats` zeros. Not yet present: device source (DepthAI),
+perception, tracking, OSC, recording, `CalibrationAPI.h`/`RecorderAPI.h`, the service and C# binding. The skeleton has
+no DepthAI or OpenCV dependency; those join the module only in the cards that need them.
+
+**Build/CI.** `cmake --preset <p> -DPMTRACK_BUILD=ON`; tests `pmtrack_tests` run in the normal `ctest`. CI configures
+the matrix with `-DPMTRACK_BUILD=ON`.

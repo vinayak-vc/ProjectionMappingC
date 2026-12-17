@@ -1,5 +1,19 @@
 # AI Agent Handoff Document
 
+## PMTrack module skeleton (2026-12-17, D-060, card M1-07; branch feat/pmtrack-skeleton)
+
+New native module for PMArtGen: `pmtrack/` (DLL `PMTrackSDK`), option `PMTRACK_BUILD` (default OFF), C API `pmt_*` per
+the PMArtGen plan section 3.6. Skeleton only: version, last error, config default/validate, create/destroy work;
+start/stop return `PMT_ERROR_DEVICE`, objects/stats are empty. Stdlib only (no DepthAI/OpenCV). 18 gtest tests incl.
+ABI layout pins (C# P/Invoke will rely on them). X-04 (separate commit): AGENTS.md repo paths updated.
+Modified/new files: `CMakeLists.txt`, `.github/workflows/ci.yml`, `pmtrack/CMakeLists.txt`,
+`pmtrack/src/C_API/TrackerAPI.cpp`, `pmtrack/tests/{ApiTests,LayoutTests}.cpp`, `include/PMTrack/Core/{Export,Version}.h`,
+`include/PMTrack/C_API/{Types,TrackerAPI}.h`, `docs/{architecture,decisions,tasks,ai_handoff}.md`, `AGENTS.md`.
+Build note: use MSVC toolset 14.44 (`vcvars64.bat -vcvars_ver=14.44`); the older 14.38 fails to link vcpkg gtest
+(`__std_search_1`, same cause as the HoloTrack harness note). Not pushed; CI unverified.
+Next recommended: M2-02 - perception thread, 3-slot frame ring, double-buffered atomic Snapshot behind
+`pmt_tracker_get_objects`/`latest_seq`/`get_stats`, with a replay/synthetic frame source so it is testable without a camera.
+
 ## Learned projector lens, hole filling, probe fix (2026-11-18, D-059)
 
 User recalibrated twice without entering a lens: 884 px / 1.10 H, equal cells, but enclosed black patches. Added the

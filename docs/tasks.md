@@ -940,3 +940,13 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Hardware: Calibrate projector + Calibrate selected skin with D-059; check baseline vs tape and the grid photo
 - [ ] Outer margin of a skin (no camera samples) is extrapolated and can look wavy - decide: keep, or clip to the measured area
 - [ ] Idea from user: two cameras (left / right, overlapping centre) - not designed yet
+
+## PMTrack skeleton (M1-07, 2026-12-17, D-060)
+
+- [x] `PMTRACK_BUILD` option + `pmtrack/` module (target `pmtrack` -> `PMTrackSDK`), stdlib only
+- [x] C API headers `include/PMTrack/C_API/{Types.h,TrackerAPI.h}` (+ `Core/Export.h`, `Core/Version.h`)
+- [x] Stub implementation: version, last error, config default/validate, create/destroy, stub start/stop/get_objects/get_stats
+- [x] GoogleTest suite `pmtrack_tests` (API behaviour + struct layout pins), 18 tests
+- [x] `.github/workflows/ci.yml`: matrix configures with `-DPMTRACK_BUILD=ON`
+- [ ] CI run on win/linux/mac (needs a push; unverified)
+- [ ] Next: M2-02 threading + double-buffered snapshots; device source (DepthAI) card

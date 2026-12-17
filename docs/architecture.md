@@ -85,15 +85,17 @@ include/PMTrack/Calib/{Lens,RigProfile,TableFrame,ReadabilityMap}.h
 include/PMTrack/Catalog/Catalog.h
 include/PMTrack/Pipeline/{Frame,SyntheticFrameSource,ReplayFrameSource,FrameRing,SnapshotBuffer,StatsCollector,TrackerCore}.h
 include/PMTrack/Record/{Session,SessionRecorder}.h
-include/PMTrack/Perception/{DepthChannel,ArmFilter,ObjectFit,BookFit,DepthPerception,TrackAssigner}.h
-pmtrack/src/{Calib,Catalog,Core,Perception,Pipeline,Record}/*.cpp  C++ logic, built into the static library `pmtrack_core`
+include/PMTrack/Perception/{DepthChannel,ArmFilter,ObjectFit,BookFit,DepthPerception,CardChannel}.h
+include/PMTrack/Tracking/{OneEuro,TrackManager}.h
+pmtrack/src/{Calib,Catalog,Core,Perception,Pipeline,Record,Tracking}/*.cpp  C++ logic, built into the static library `pmtrack_core`
 pmtrack/src/C_API/TrackerAPI.cpp                     the exported C API (links pmtrack_core into PMTrackSDK)
 pmtrack/tools/catalog_check.cpp                      pmtrack_catalog_check <dir> (exit 0 valid / 1 invalid / 2 usage)
 pmtrack/tools/replay_tool.cpp                        pmtrack_replay <session> ... (manual replay/diagnostic tool)
 pmtrack/tests/                                       GoogleTest + fixtures in tests/data (rig profile, v1 catalogue, broken samples)
+pmtrack/tests/synthetic/                             synthetic harness (M2-14): depth + IR renderers, scenario builder
 ```
-Dependencies: standard library, threads, nlohmann-json, zlib and OpenCV core+imgproc (all already pulled in by vcpkg.json via
-opencv4; OpenCV in the core library since D-063, the lens model stays own code, D-061). No DepthAI.
+Dependencies: standard library, threads, nlohmann-json, zlib and OpenCV core+imgproc+objdetect (all already pulled in by vcpkg.json via
+opencv4; OpenCV in the core library since D-063, objdetect/ArUco since D-066, the lens model stays own code, D-061). No DepthAI.
 
 **C API conventions (same as HoloTrack).** Flat C, opaque `pmt_tracker_t*` with create/destroy (destroy ignores null),
 `pmt_status_t` return codes, per-thread last-error string (`pmt_get_last_error`, never null), fixed-width POD structs
@@ -155,7 +157,7 @@ camera size, `TrackerCore` replaces the placeholder objects by `DepthPerception`
 ```
 depth u16 mm -> DepthChannel -> blobs -> ClassifyArms -> OcclusionZones (arm/hand, never objects)
                                       \-> IObjectFitter chain (BookFitter; mold/other fitters plug in here) -> ObjectCandidate
-ObjectCandidate + zones -> TrackAssigner (placeholder tracker: ids, states, OCCLUDED hold) -> pmt_object_t snapshot
+ObjectCandidate (+ card candidates, below) + zones -> TrackManager (association, One-Euro, state machine) -> pmt_object_t snapshot
 ```
 `DepthChannel` (`Perception/DepthChannel.h`, OpenCV core+imgproc): per-pixel ray LUT from the CAM_B lens (distortion
 included, computed once on all cores, ~0.4 s) and `T_cam_table` -> table-frame points -> mean height per cell on a 4 mm grid
@@ -172,12 +174,41 @@ the blob area is seen as top surface in the current frame (partly covered by an 
 `maxObjectAreaMm2` (100000) -> `OcclusionZone` (convex hull, reasons bit mask, `Contains(p, margin)`); available to
 consumers through `TrackerCore::LastPerception()`. `BookFitter`: rectangularity >= 0.9, interior height std < 4 mm,
 mean height 15-60 mm, footprint inside the `book.generic` size range (catalogue `sizeRangeMm`/`heightRangeMm`, defaults
-120x90..320x240, +8 mm tolerance), class BOOK, theta mod 180. `TrackAssigner` is a stand-in for the M2-07 tracker:
-greedy nearest-neighbour association (gate 60 mm), light exponential pose smoothing, APPEARING (3 frames) -> MOVING (leaves
-a 3 mm / 2 degree anchor) -> SETTLING -> PLACED (still for 300 ms), and OCCLUDED (last pose held up to 1.5 s) when a
-track vanishes under an occlusion zone. The height debug image (`PMT_IMAGE_HEIGHT`) is the table grid itself (the
+120x90..320x240, +8 mm tolerance), class BOOK, theta mod 180. The height debug image (`PMT_IMAGE_HEIGHT`) is the table grid itself (the
 returned w/h differ from the depth image). Budget: 4.3 ms median per 1280x800 frame on the dev PC (project 2.1, filter
 0.65, blobs 1.6), see `PMTrackDepth.FrameTimeWithinBudget` and `pmtrack_replay`.
+
+**Card channel (M2-07, D-066).** `CardChannel` (`Perception/CardChannel.h`) runs on the IR/mono frame of the FrameBundle (the
+`mono` stream of a session / `Frame::ir`, same size and geometry as the CAM_B depth, which is what the recorder writes).
+`cv::aruco::ArucoDetector` (dictionary from the catalogue, `aruco-4x4-50`, `CORNER_REFINE_SUBPIX`) gives the quads; the
+pose is then taken from the four glyph EDGES: ~8 sub-pixel edge points per side (half-level crossing along the side normal,
+bilinear) are undistorted one by one (`TableFrame::PixelToTable`, no image remap), fitted with straight lines on the table
+plane and intersected -> 4 corners in mm -> centre (mean), theta (least-squares rotation of the square, CCW from +X,
+[0,360), glyph right = +X), size. Without the edge fit the detector's corner bias on the lens-curved edges gives ~1.2 deg at
+mid range. The plane height is `heightMm` of the type (0.5 mm), or the height-map height under the card when it lies on a
+book (re-solved; otherwise 7 mm parallax at 290 mm off axis for a 30 mm book). Checks: measured side within +-15 % of the
+type's `glyphSizeMm`, longest/shortest side <= 1.3; id -> (typeId, instance, team, class) via `Catalog::FindGlyph`; unknown ids
+are counted, ids 46..49 (corner markers) are returned separately in `CardFrame::cornerMarkers` (C6 health check input,
+also `PerceptionSummary::cornerMarkers`). Full-frame detection every 2nd frame; other frames only ROIs around markers seen in
+the last 8 frames. Timing on 1280x800, 6 cards: full frame 4.4 ms, ROI frame 2.0 ms (mean 3.2 ms, budget 6 ms).
+**Fusion and tracking (M2-09, D-067).** `TrackManager` (`Tracking/TrackManager.h`, replaces `TrackAssigner`) takes the depth
+candidates (books), the card candidates and the occlusion zones; either channel may be missing in a frame (IR-only /
+depth-only frames: a track is judged only in frames where its own channel ran). Association: same class and type
+(cards: same instance), predicted pose within 60 mm / 30 deg (books 180 deg period), greedy by distance, new ids never
+reused. `OneEuro` filters x, y and unwrapped theta. States: APPEARING (3 frames) -> SETTLING/MOVING; MOVING <-> SETTLING
+by the pose change within 100 ms (3 mm / 2 deg to move, 1 mm / 1 deg to settle); SETTLING -> PLACED after 300 ms still with
+pose std < 1 mm / 0.5 deg over that window (the filters restart at the mean of the window); PLACED -> MOVING when the
+median of the last 3 raw poses leaves the pose by 3 mm / 3 deg; OCCLUDED when missing under an arm zone (pose held, 1.5 s);
+LIFTED after 3 uncovered missing frames (or when the occlusion grace expires or the arm left without it), held 300 ms, then
+REMOVED, reported in exactly one snapshot. Seen again while OCCLUDED/LIFTED: same id, back to PLACED if it did not move,
+else SETTLING. A card lying on a book is two tracks (book from depth, card from its glyph, pose corrected for the height).
+`TrackerCore::ProcessRealPath` runs depth (if the frame has it), cards (if it has IR and a catalogue is loaded), then
+`TrackManager::Update`; the placeholder path (no rig / size mismatch) is unchanged.
+**Synthetic harness (M2-14, D-068).** `pmtrack/tests/synthetic/`: `DepthRenderer` (exact box geometry), `IrRenderer`
+(printed ArUco tiles, books and arms through the REAL CAM_B lens: per-pixel ray LUT, 4x4 area sub-sampling, exact plane/slab
+intersections with occlusion, vignette, optional projected-content pattern, Gaussian blur, sensor noise), `Scenario`
+(objects with keyframed poses and visibility -> depth + IR frames + ground truth, `WriteSession` for replay through
+`TrackerCore`), `World` (rig + catalogue + renderers, built once). Self-tests in `HarnessTests.cpp`.
 
 **Tools.** `pmtrack_replay <session> [--rig f] [--catalog d] [--max n] [--out dir --every n] [--record dir]` replays a
 session through the full tracker, prints per-stage timing, blob/zone/object statistics and writes PNG debug images
@@ -185,8 +216,8 @@ session through the full tracker, prints per-stage timing, blob/zone/object stat
 rig profile from the session's CAM_B calibration (only meaningful for a scene that contains a table). Optional ctest
 `pmtrack_replay_smoke` via `-DPMTRACK_REPLAY_SMOKE_DIR=<session>` (not in CI).
 
-**Status.** Not yet present: device source (DepthAI, M2-01), glyph/card channel, mold matching (M4), the real fusion
-tracker (M2-07, replaces `TrackAssigner`), OSC output, `CalibrationAPI.h`, the service and the C# binding.
+**Status.** Not yet present: device source (DepthAI, M2-01), mold matching (M4), the C6 health check consumer of the corner
+markers, OSC output, `CalibrationAPI.h`, the service and the C# binding.
 
 **Build/CI.** `cmake --preset <p> -DPMTRACK_BUILD=ON`; tests `pmtrack_tests` run in the normal `ctest`. CI configures
 the matrix with `-DPMTRACK_BUILD=ON`.

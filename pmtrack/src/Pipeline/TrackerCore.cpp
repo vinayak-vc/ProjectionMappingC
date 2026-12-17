@@ -1,0 +1,342 @@
+/**
+ * @file TrackerCore.cpp
+ * @brief Tracker object: rig/catalogue loading, capture and perception threads, snapshots.
+ */
+#include "PMTrack/Pipeline/TrackerCore.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include "PMTrack/Core/Log.h"
+#include "PMTrack/Pipeline/SyntheticFrameSource.h"
+
+namespace pmt {
+
+namespace {
+const char* StateName(int s) {
+    switch (s) {
+    case PMT_STATE_APPEARING:
+        return "APPEARING";
+    case PMT_STATE_MOVING:
+        return "MOVING";
+    case PMT_STATE_SETTLING:
+        return "SETTLING";
+    case PMT_STATE_PLACED:
+        return "PLACED";
+    case PMT_STATE_OCCLUDED:
+        return "OCCLUDED";
+    case PMT_STATE_LIFTED:
+        return "LIFTED";
+    case PMT_STATE_REMOVED:
+        return "REMOVED";
+    default:
+        return "?";
+    }
+}
+} // namespace
+
+Result RigContext::Load(const std::string& path, std::shared_ptr<const RigContext>* out) {
+    auto ctx = std::make_shared<RigContext>();
+    Result r = RigProfile::Load(path, &ctx->profile);
+    if (!r)
+        return r;
+    const CameraRig* cam = ctx->profile.PrimaryCamera();
+    if (cam == nullptr)
+        return Result::Fail(path + ": cameras: no camera has a T_cam_table transform");
+    ctx->cameraName = cam->name;
+    r = TableFrame::Create(*cam, &ctx->frame);
+    if (!r)
+        return Result::Fail(path + ": " + r.message);
+    r = ReadabilityMap::Build(ctx->frame, ctx->profile, &ctx->readability);
+    if (!r)
+        return Result::Fail(path + ": " + r.message);
+    if (out != nullptr)
+        *out = std::move(ctx);
+    return Result::Ok();
+}
+
+TrackerCore::TrackerCore(const pmt_config_t& cfg) : cfg_(cfg) {}
+
+TrackerCore::~TrackerCore() {
+    Stop();
+}
+
+Result TrackerCore::Init(pmt_status_t* status) {
+    if (cfg_.rigProfilePath[0] != '\0') {
+        std::shared_ptr<const RigContext> ctx;
+        Result r = RigContext::Load(cfg_.rigProfilePath, &ctx);
+        if (!r) {
+            *status = PMT_ERROR_CALIBRATION;
+            if (log::Enabled(pmsdk::LogLevel::Error))
+                log::Error("rig profile rejected: " + r.message);
+            return r;
+        }
+        if (log::Enabled(pmsdk::LogLevel::Info)) {
+            log::Info("rig profile loaded: " + ctx->profile.rigId +
+                      (ctx->profile.synthetic ? " (synthetic)" : "") + ", camera " +
+                      ctx->cameraName + ", readability grid " +
+                      std::to_string(ctx->readability.cols()) + "x" +
+                      std::to_string(ctx->readability.rows()));
+        }
+        std::lock_guard<std::mutex> lock(rigMutex_);
+        rig_ = std::move(ctx);
+    }
+    if (cfg_.cataloguePath[0] != '\0') {
+        auto cat = std::make_unique<Catalog>();
+        Result r = Catalog::LoadDir(cfg_.cataloguePath, cat.get());
+        if (!r) {
+            *status = PMT_ERROR_IO;
+            if (log::Enabled(pmsdk::LogLevel::Error))
+                log::Error("catalogue rejected: " + r.message);
+            return r;
+        }
+        if (log::Enabled(pmsdk::LogLevel::Info)) {
+            log::Info("catalogue loaded: " + std::to_string(cat->types().size()) + " types, " +
+                      std::to_string(cat->glyphCount()) + " glyph ids");
+        }
+        catalog_ = std::move(cat);
+    }
+    return Result::Ok();
+}
+
+Result TrackerCore::ReloadRig(pmt_status_t* status) {
+    if (cfg_.rigProfilePath[0] == '\0') {
+        *status = PMT_ERROR_CALIBRATION;
+        return Result::Fail("no rig profile configured (rigProfilePath is empty)");
+    }
+    std::shared_ptr<const RigContext> ctx;
+    Result r = RigContext::Load(cfg_.rigProfilePath, &ctx);
+    if (!r) {
+        *status = PMT_ERROR_CALIBRATION;
+        if (log::Enabled(pmsdk::LogLevel::Error))
+            log::Error("rig reload failed, keeping previous profile: " + r.message);
+        return r;
+    }
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("rig profile reloaded: " + ctx->profile.rigId);
+    std::lock_guard<std::mutex> lock(rigMutex_);
+    rig_ = std::move(ctx);
+    return Result::Ok();
+}
+
+std::shared_ptr<const RigContext> TrackerCore::rig() const {
+    std::lock_guard<std::mutex> lock(rigMutex_);
+    return rig_;
+}
+
+Result TrackerCore::Start(pmt_status_t* status) {
+    std::lock_guard<std::mutex> lock(lifecycleMutex_);
+    if (running_.load()) {
+        if (log::Enabled(pmsdk::LogLevel::Warn))
+            log::Warn("start ignored: already running");
+        return Result::Ok();
+    }
+    const std::string spec = cfg_.replayPath;
+    if (spec.empty()) {
+        *status = PMT_ERROR_DEVICE;
+        return Result::Fail("live device not implemented (M2-01)");
+    }
+    if (spec.compare(0, 10, "synthetic:") != 0) {
+        *status = PMT_ERROR_DEVICE;
+        return Result::Fail(
+            "replay of recorded sessions is not implemented (only \"synthetic:\" is available)");
+    }
+    SyntheticOptions opt;
+    Result r = SyntheticOptions::Parse(spec, &opt);
+    if (!r) {
+        *status = PMT_ERROR_INVALID_ARGUMENT;
+        return r;
+    }
+    auto src = std::make_unique<SyntheticFrameSource>(opt);
+    r = src->Open();
+    if (!r) {
+        *status = PMT_ERROR_DEVICE;
+        return r;
+    }
+    // Size every buffer now; the threads never allocate per frame.
+    const int32_t w = src->Width(), h = src->Height();
+    ring_ = std::make_unique<FrameRing>(w, h);
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    for (DebugSet* d : {&debugPub_, &debugScratch_}) {
+        d->depth.assign(n, 0);
+        d->ir.assign(n, 0);
+        d->height.assign(n, 0);
+        d->w = w;
+        d->h = h;
+        d->valid = d->hasDepth = d->hasIr = false;
+    }
+    stats_.Reset();
+    runFrames_ = 0;
+    lastState_.fill(-1);
+    source_ = std::move(src);
+    stats_.SetDeviceState(1);
+    running_.store(true);
+    capture_ = std::thread([this] { CaptureLoop(); });
+    perception_ = std::thread([this] { PerceptionLoop(); });
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("tracker started: " + source_->Describe());
+    return Result::Ok();
+}
+
+void TrackerCore::Stop() {
+    std::lock_guard<std::mutex> lock(lifecycleMutex_);
+    if (!running_.load() && !capture_.joinable() && !perception_.joinable())
+        return;
+    if (source_)
+        source_->Close();
+    if (ring_)
+        ring_->Shutdown();
+    if (capture_.joinable())
+        capture_.join();
+    if (perception_.joinable())
+        perception_.join();
+    running_.store(false);
+    stats_.SetDeviceState(0);
+    // Publish an empty snapshot so consumers do not keep stale objects after stop.
+    snapshots_.Publish(++publishSeq_, 0, nullptr, 0);
+    source_.reset();
+    ring_.reset();
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("tracker stopped");
+}
+
+void TrackerCore::CaptureLoop() {
+    for (;;) {
+        Frame* f = ring_->BeginWrite();
+        if (f == nullptr)
+            break;
+        if (!source_->Read(*f)) {
+            ring_->AbortWrite(f);
+            break;
+        }
+        stats_.OnFrameArrived(f->hasDepth, f->hasIr, SteadyNowUs());
+        ring_->CommitWrite(f);
+        stats_.SetDropped(ring_->dropped());
+    }
+}
+
+void TrackerCore::PerceptionLoop() {
+    while (Frame* f = ring_->WaitRead()) {
+        const int64_t t0 = SteadyNowUs();
+        Process(*f);
+        const int64_t t1 = SteadyNowUs();
+        const float perceptionMs = static_cast<float>(t1 - t0) / 1000.0f;
+        const float latencyMs = static_cast<float>(t1 - f->hostTimestampUs) / 1000.0f;
+        stats_.OnProcessed(perceptionMs, latencyMs, publishSeq_, f->deviceTimestampUs,
+                           static_cast<int32_t>(objects_.size()));
+        ring_->ReleaseRead(f);
+    }
+}
+
+// Placeholder perception (real depth/glyph/fusion arrives with M2-03..M2-07): renders the debug
+// images and publishes three deterministic objects whose fields all derive from the frame sequence,
+// which lets tests detect torn snapshots.
+void TrackerCore::Process(const Frame& f) {
+    ++runFrames_;
+    DebugSet& d = debugScratch_;
+    const size_t n = static_cast<size_t>(f.width) * static_cast<size_t>(f.height);
+    d.hasDepth = f.hasDepth;
+    d.hasIr = f.hasIr;
+    if (f.hasDepth) {
+        const int plane = SyntheticFrameSource::kTableDepthMm;
+        for (size_t i = 0; i < n; ++i) {
+            const int depth = f.depthMm[i];
+            d.depth[i] = static_cast<uint8_t>(std::clamp((depth - 1100) * 255 / 200, 0, 255));
+            d.height[i] = static_cast<uint8_t>(std::clamp((plane - depth) * 4, 0, 252));
+        }
+    }
+    if (f.hasIr)
+        std::memcpy(d.ir.data(), f.ir.data(), n);
+    d.valid = true;
+    {
+        std::lock_guard<std::mutex> lock(debugMutex_);
+        // Swap pixel data, keep the other flags: a stream absent from this frame keeps its last
+        // image.
+        if (f.hasDepth) {
+            debugPub_.depth.swap(d.depth);
+            debugPub_.height.swap(d.height);
+            debugPub_.hasDepth = true;
+        }
+        if (f.hasIr) {
+            debugPub_.ir.swap(d.ir);
+            debugPub_.hasIr = true;
+        }
+        debugPub_.valid = true;
+    }
+    // Re-sync scratch after swap so the next frame can render into valid-sized buffers.
+    // (swap keeps sizes equal, so nothing to do.)
+
+    const double base = static_cast<double>(f.seq);
+    for (size_t i = 0; i < objects_.size(); ++i) {
+        pmt_object_t& o = objects_[i];
+        std::memset(&o, 0, sizeof o);
+        o.trackId = static_cast<int32_t>(i) + 1;
+        static_assert(sizeof o.typeId > sizeof "synthetic.box", "typeId must fit");
+        std::memcpy(o.typeId, "synthetic.box",
+                    sizeof "synthetic.box"); // NUL included; rest already zeroed
+        o.instanceId = static_cast<int32_t>(i);
+        o.team = -1;
+        o.cls = PMT_CLASS_BOOK;
+        const int state = runFrames_ <= 3 ? PMT_STATE_APPEARING : PMT_STATE_PLACED;
+        o.state = static_cast<pmt_state_t>(state);
+        if (lastState_[i] != state) {
+            if (log::Enabled(pmsdk::LogLevel::Debug)) {
+                log::Debug("track " + std::to_string(o.trackId) + ": " +
+                           (lastState_[i] < 0 ? "NEW" : StateName(lastState_[i])) + " -> " +
+                           StateName(state));
+            }
+            lastState_[i] = state;
+        }
+        o.x_mm = static_cast<float>(base + 10.0 * static_cast<double>(i));
+        o.y_mm = -static_cast<float>(base);
+        o.theta_deg = static_cast<float>(std::fmod(base, 360.0));
+        o.vx_mm_s = 1.0f;
+        o.vy_mm_s = -1.0f;
+        o.confidence = 1.0f;
+        o.deviceTimestampUs = f.deviceTimestampUs;
+    }
+    snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(),
+                       static_cast<int32_t>(objects_.size()));
+}
+
+StatsReport TrackerCore::Stats() const {
+    return stats_.Report(SteadyNowUs());
+}
+
+pmt_status_t TrackerCore::CopyDebugImage(int32_t which, uint8_t* buf, size_t cap, int32_t* w,
+                                         int32_t* h, std::string* msg) const {
+    if (which < PMT_IMAGE_DEPTH || which > PMT_IMAGE_HEIGHT) {
+        *msg = "unknown image selector";
+        return PMT_ERROR_INVALID_ARGUMENT;
+    }
+    if (which == PMT_IMAGE_COLOUR) {
+        *msg = "colour image is not available from the synthetic source";
+        return PMT_ERROR_DEVICE;
+    }
+    std::lock_guard<std::mutex> lock(debugMutex_);
+    if (!debugPub_.valid) {
+        *w = *h = 0;
+        return PMT_OK;
+    }
+    const std::vector<uint8_t>& src = which == PMT_IMAGE_DEPTH ? debugPub_.depth
+                                      : which == PMT_IMAGE_IR  ? debugPub_.ir
+                                                               : debugPub_.height;
+    const bool have = which == PMT_IMAGE_IR ? debugPub_.hasIr : debugPub_.hasDepth;
+    if (!have) {
+        *w = *h = 0;
+        return PMT_OK;
+    }
+    *w = debugPub_.w;
+    *h = debugPub_.h;
+    if (buf == nullptr && cap == 0)
+        return PMT_OK; // size query
+    if (buf == nullptr || cap < src.size()) {
+        *msg = "buffer too small: need " + std::to_string(src.size()) + " bytes";
+        return PMT_ERROR_INVALID_ARGUMENT;
+    }
+    std::memcpy(buf, src.data(), src.size());
+    return PMT_OK;
+}
+
+} // namespace pmt

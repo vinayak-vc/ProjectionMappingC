@@ -950,3 +950,13 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [x] `.github/workflows/ci.yml`: matrix configures with `-DPMTRACK_BUILD=ON`
 - [ ] CI run on win/linux/mac (needs a push; unverified)
 - [ ] Next: M2-02 threading + double-buffered snapshots; device source (DepthAI) card
+
+## PMTrack core (M1-08, M2-02, M2-08, M2-12; 2026-12-18, D-061)
+
+- [x] M1-08: rig profile loader (`pmt::RigProfile`), header-only `pmt::Lens`, `TableFrame`, `ReadabilityMap`; `rigProfilePath` wired into create; `pmt_tracker_reload_rig`
+- [x] M2-02: `IFrameSource` + `SyntheticFrameSource`, 3-slot drop-oldest `FrameRing`, capture + perception threads, double-buffered `SnapshotBuffer`, `StatsCollector` (fps, p50/p95, latency, drops), no per-frame allocation (tested)
+- [x] M2-12: `pmt::log` + rotating daily file sink (7 days, default `logs/`), `pmt_log_configure`/`pmt_log_set_callback`, `pmt_tracker_copy_debug_image`, `pmt_tracker_get_stats_ex`
+- [x] M2-08: `pmt::Catalog::LoadDir`, glyph map, `pmtrack_catalog_check` tool (ctest: v1 passes, 3 broken samples fail), `cataloguePath` wired into create
+- [ ] M2-01: live OAK device source (start still returns PMT_ERROR_DEVICE "live device not implemented (M2-01)")
+- [ ] Calibrate the readability map with measured S1 data (plan C5); real perception replaces the placeholder in `TrackerCore::Process`
+- [ ] C# binding: add the new functions (stats_ex, copy_debug_image, reload_rig, log_*)

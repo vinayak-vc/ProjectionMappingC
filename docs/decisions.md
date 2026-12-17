@@ -990,3 +990,26 @@ existing SDK, HoloTrack or oakcam builds, and C# (Unity) will P/Invoke it, so th
 5. CI configures the existing matrix with `-DPMTRACK_BUILD=ON` and runs `pmtrack_tests` through `ctest`.
 **Consequences:** later cards fill the stubs without ABI churn; any layout change must update `LayoutTests.cpp` and the
 C# binding together. PMTrack version (0.1.0) is independent of the SDK version. CI result is unverified until pushed.
+
+## D-061 2026-12-18 - PMTrack core: own lens model, logging without linking pmsdk, split static core
+
+**Context:** M1-08/M2-02/M2-08/M2-12 add the first real PMTrack pieces on top of the skeleton (D-060), which must stay an
+independent DLL with no link to `pmsdk` and no OpenCV/DepthAI yet.
+**Decision:**
+1. **Own lens model instead of OpenCV in the core.** `pmt::Lens` (header-only) implements pinhole, OpenCV 5-coefficient
+   and 14-coefficient rational distortion (tilt terms rejected) with a damped-Newton undistort, verified by round-trip
+   tests on the rig's coefficients. OpenCV would pull a large dependency and a second toolchain surface into the
+   perception DLL for ~100 lines of math; it can be added later if image warping needs it.
+2. **Logging reuses the SDK vocabulary, not its Logger.** `PMSDK/Core/Log.h`'s `Logger` is exported from pmsdk, which
+   PMTrack must not link (D-060). PMTrack uses the header-only `pmsdk::LogLevel` and `pmsdk::LogCallback` types with its
+   own facade `pmt::log` plus a rotating daily file sink (opt-in, 7 days, default dir `logs/`).
+3. **Static `pmtrack_core` + thin exported DLL.** All C++ logic lives in a static library so tests and the
+   `pmtrack_catalog_check` tool can use C++ types directly without exporting them; only the C API is exported (hidden
+   visibility is kept).
+4. **ABI additions only.** New functions/structs (`pmt_stats_ex_t`, `pmt_image_t`, copy_debug_image, reload_rig, log
+   functions); existing struct layouts are unchanged. `start`/`stop` semantics changed from "always DEVICE" to
+   idempotent start/stop with a synthetic source (`replayPath` `"synthetic:"`).
+5. **Rig strictness.** Required fields per `rig.schema.json` are enforced and transforms must be rigid; unknown extra
+   keys are tolerated (forward compatibility). The primary camera is CAM_B (glyph/depth camera), else CAM_A.
+**Consequences:** the C# binding must add the new functions in the same release; the readability map is computed from the
+camera model and must be re-calibrated with the measured S1 data later (plan C5).

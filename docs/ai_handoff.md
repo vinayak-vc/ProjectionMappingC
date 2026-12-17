@@ -1,5 +1,23 @@
 # AI Agent Handoff Document
 
+## PMTrack core: rig, pipeline, logging, catalogue (2026-12-18, D-061, cards M1-08 / M2-02 / M2-12 / M2-08; branch feat/pmtrack-core)
+
+Built on the reviewed skeleton (feat/pmtrack-skeleton). New: header-only `pmt::Lens`, `RigProfile`/`TableFrame`/`ReadabilityMap`
+(C5), `Catalog` + `pmtrack_catalog_check`, `pmt::log` with rotating file sink, `FrameRing`/`SyntheticFrameSource`/
+`SnapshotBuffer`/`StatsCollector`/`TrackerCore` (capture + perception threads), and C API additions (`get_stats_ex`,
+`copy_debug_image`, `reload_rig`, `pmt_log_*`). `replayPath = "synthetic:"` starts a deterministic synthetic source with
+placeholder perception (3 objects derived from the frame seq); live device and file replay still return `PMT_ERROR_DEVICE`.
+Library split: static `pmtrack_core` (all logic, linked by tests/tools) + exported `pmtrack` (C API only).
+Tests: 75 gtest + 4 ctest CLI cases for pmtrack; full ctest 278/278 (199 pre-existing). Readability on the synthetic rig
+(CAM_B, 24 px): centre 50.1 mm, short-rail middle 92.2 mm, corner 102.1 mm, long-rail middle 60.4 mm (doc 01: 50 / ~95).
+Modified/new: `pmtrack/CMakeLists.txt`; `include/PMTrack/{Core,Calib,Catalog,Pipeline}/`,
+`include/PMTrack/C_API/{Types,TrackerAPI}.h`, `pmtrack/src/**`, `pmtrack/tools/catalog_check.cpp`, `pmtrack/tests/**` (incl.
+`tests/data` fixtures copied from PMArtGen), `docs/{architecture,decisions,tasks,ai_handoff}.md`.
+Build: Release preset only (Debug has a pre-existing CRT mismatch in pmsdk); MSVC `-vcvars_ver=14.44`; the worktree needed
+`git submodule update --init third_party/vcpkg`.
+Next recommended: M2-01 (OAK `IFrameSource` with DepthAI, replaces the "live device not implemented" path), then real
+perception in `TrackerCore::Process`; C# binding for the new functions.
+
 ## PMTrack module skeleton (2026-12-17, D-060, card M1-07; branch feat/pmtrack-skeleton)
 
 New native module for PMArtGen: `pmtrack/` (DLL `PMTrackSDK`), option `PMTRACK_BUILD` (default OFF), C API `pmt_*` per

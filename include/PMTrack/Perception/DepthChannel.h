@@ -38,6 +38,8 @@ struct DepthConfig {
     double holeFillMaxRangeMm = 6.0; ///< ... and their valid neighbours differ by at most this (else it is an occlusion shadow).
     double topGradientMm = 2.5;      ///< Top-surface samples differ from each image neighbour by at most this (excludes walls/edges).
     double minTopCoverage = 0.55;    ///< Below this share of the blob area seen as top surface, the pose uses the rectangle instead.
+    double poseMaxAreaMm2 = 150000.0; ///< Blobs larger / taller / touching the border skip the sample-based pose (they are arms).
+    double poseMaxHeightMm = 400.0;
     int openIterations = 1;          ///< Morphological opening (3x3) iterations.
     int closeIterations = 2;         ///< Morphological closing (3x3) iterations.
     double minBlobAreaMm2 = 600.0;   ///< Smaller components are dropped as noise.

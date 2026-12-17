@@ -378,6 +378,9 @@ void TrackerCore::ProcessDepthPath(const Frame& f) {
         summary_.candidateCount = static_cast<int>(pframe_.candidates.size());
         summary_.unclassifiedCount = static_cast<int>(pframe_.unclassified.size());
         summary_.depthMs = pframe_.depth.totalMs;
+        summary_.projectMs = pframe_.depth.projectMs;
+        summary_.filterMs = pframe_.depth.filterMs;
+        summary_.blobMs = pframe_.depth.blobMs;
         summary_.zones = pframe_.zones;
         summary_.blobs = pframe_.depth.blobs;
     }

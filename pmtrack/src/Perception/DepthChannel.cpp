@@ -289,8 +289,13 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
         const float* c3 = m.hist[m.histNext].data();           // two frames ago
         float* med = m.median.data();
         if (mf >= 3) {
-            for (size_t c = 0; c < cells; ++c)
-                med[c] = Median3(a[c], b[c], c3[c]);
+            for (size_t c = 0; c < cells; ++c) {
+                // Cheap common case first: nothing valid in any of the three frames.
+                if (a[c] != a[c] && b[c] != b[c] && c3[c] != c3[c])
+                    med[c] = kNaN;
+                else
+                    med[c] = Median3(a[c], b[c], c3[c]);
+            }
         } else if (mf == 2) {
             for (size_t c = 0; c < cells; ++c)
                 med[c] = Median3(a[c], b[c], kNaN);
@@ -305,6 +310,13 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
         float* out = m.height.data();
         const float* med = m.median.data();
         int filled = 0;
+        // Valid-neighbour counts over the fill window (box sum): holes with too few valid neighbours
+        // (large invalid regions) are skipped without scanning their window.
+        cv::Mat validMask(rows, cols, CV_8U), nbCount;
+        for (size_t c = 0; c < cells; ++c)
+            validMask.data[c] = med[c] == med[c] ? 1 : 0;
+        if (R > 0)
+            cv::boxFilter(validMask, nbCount, CV_16S, {2 * R + 1, 2 * R + 1}, {-1, -1}, false, cv::BORDER_CONSTANT);
         for (int iy = 0; iy < rows; ++iy) {
             for (int ix = 0; ix < cols; ++ix) {
                 const size_t c = static_cast<size_t>(iy) * static_cast<size_t>(cols) + static_cast<size_t>(ix);
@@ -313,9 +325,15 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
                     out[c] = v;
                     continue;
                 }
+                if (nbCount.at<int16_t>(iy, ix) < m.cfg.holeFillMinNeighbours) {
+                    out[c] = kNaN;
+                    continue;
+                }
                 float s = 0.0f, lo = 1e30f, hi = -1e30f;
                 int n = 0;
-                for (int dy = std::max(0, iy - R); dy <= std::min(rows - 1, iy + R); ++dy) {
+                const float maxRange = static_cast<float>(m.cfg.holeFillMaxRangeMm);
+                bool steep = false;
+                for (int dy = std::max(0, iy - R); dy <= std::min(rows - 1, iy + R) && !steep; ++dy) {
                     const float* row = med + static_cast<size_t>(dy) * static_cast<size_t>(cols);
                     for (int dx = std::max(0, ix - R); dx <= std::min(cols - 1, ix + R); ++dx) {
                         const float q = row[dx];
@@ -324,11 +342,13 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
                             lo = std::min(lo, q);
                             hi = std::max(hi, q);
                             ++n;
+                            if (hi - lo > maxRange) { // height step beside the hole: occlusion shadow
+                                steep = true;
+                                break;
+                            }
                         }
                     }
                 }
-                // Only holes inside a flat region: a hole beside a height step is an occlusion
-                // shadow (the table behind an object), and filling it would grow the object.
                 if (n >= m.cfg.holeFillMinNeighbours && hi - lo <= static_cast<float>(m.cfg.holeFillMaxRangeMm)) {
                     out[c] = s / static_cast<float>(n);
                     ++filled;
@@ -417,6 +437,13 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
         // pixels next to invalid ones are excluded by the neighbour test), which is symmetric around
         // the object whichever side faces the camera.
         const float gradTol = static_cast<float>(m.cfg.topGradientMm);
+        // Pixel pose only for blobs that can be table objects (arms and huge blobs only need the hull).
+        std::vector<char> needPose(static_cast<size_t>(nl), 0);
+        for (int l = 1; l < nl; ++l) {
+            const Acc& a = acc[static_cast<size_t>(l)];
+            needPose[static_cast<size_t>(l)] = !a.border && a.n * m.cfg.cellMm * m.cfg.cellMm <= m.cfg.poseMaxAreaMm2 &&
+                                               a.maxAll <= m.cfg.poseMaxHeightMm;
+        }
         auto heightAt = [&](size_t i, float* hOut) {
             const uint16_t zi = depth[i];
             if (zi < dmin || zi > dmax || lut[i].z != lut[i].z)
@@ -431,7 +458,7 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
                 if (c < 0)
                     continue;
                 const int l = lab[c];
-                if (l <= 0)
+                if (l <= 0 || !needPose[static_cast<size_t>(l)])
                     continue;
                 Acc& a = acc[static_cast<size_t>(l)];
                 const Dir d = lut[i];

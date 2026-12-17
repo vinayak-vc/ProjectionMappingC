@@ -1,5 +1,35 @@
 # AI Agent Handoff Document
 
+## PMTrack replay and depth perception (2026-12-18, D-063..D-065, cards M2-03 / M2-04 / M2-05 / M2-06; branch feat/pmtrack-perception)
+
+Built on feat/pmtrack-core (35e5962). New: session format v1 reader/writer + `ReplayFrameSource` (`replayPath` = session folder,
+`?fast,speed=N,loop`; fast = lossless/deterministic) + `SessionRecorder` behind `pmt_record_start/stop`; `DepthChannel` (ray LUT ->
+4 mm height map -> 3-frame median, hole fill, threshold, open/close, components with oriented rectangle and sample-based pose);
+`ClassifyArms`/`OcclusionZone`; `BookFitter` + `IObjectFitter` extension point; `DepthPerception`; placeholder `TrackAssigner`
+(ids, states, OCCLUDED hold) until M2-07. `TrackerCore` uses the real depth path whenever a rig profile is loaded and the depth
+frame has the rig camera's size (else the old placeholder objects, so the existing synthetic tests are unchanged).
+OpenCV core+imgproc and zlib are now linked into `pmtrack_core` (D-063; no vcpkg.json change). Catalog parses
+`sizeRangeMm`/`heightRangeMm`. `FrameRing::SetLossless`, `IFrameSource::Lossless()`, `TrackerCore::SetSnapshotObserver`,
+`LastPerception()` are new internal hooks. ABI: two new functions + `deviceState == 2`; struct layouts unchanged.
+Tests: pmtrack 107 gtest + 4 CLI ctest cases; full ctest 310 run (+1 disabled manual helper), synthetic depth renderer `pmtrack/tests/SyntheticDepth.h`
+(exact box geometry incl. walls, noise, dropouts), fixture session `tests/data/sessions/py_mini` written by the Python tool
+(regenerate with `make_py_mini.py`). Synthetic accuracy (sim rig, 1 mm noise): book 210x150x30 at 25 deg pos error 0.5 mm,
+angle 0.14 deg, height 30.01 mm; sweep over the whole table incl. corners: <= 1.6 mm, <= 2.1 deg (far corner), height 0.01 mm.
+Timing 4.3 ms per 1280x800 frame (budget 8). acc60 smoke (`pmtrack_replay`, whole 60 s recording, plane fitted to a room
+scene: no table, 2 % inliers): 1802 frames in 18.8 s, no crash, depth channel median 7.2 ms / p95 7.9 ms, 15 blobs and
+14 occlusion zones per frame, 0 objects (correct: nothing there is a book). Not a pose accuracy statement.
+Modified/new: `include/PMTrack/{Record,Perception}/**`, `Pipeline/{ReplayFrameSource,FrameRing,Frame,TrackerCore}.h`,
+`Calib/TableFrame.h`, `Catalog/Catalog.h`, `C_API/TrackerAPI.h`, `pmtrack/src/{Record,Perception}/**`,
+`pmtrack/src/Pipeline/{ReplayFrameSource,FrameRing,TrackerCore}.cpp`, `pmtrack/src/C_API/TrackerAPI.cpp`,
+`pmtrack/tools/replay_tool.cpp`, `pmtrack/tests/{SessionTests,PerceptionTests}.cpp`, `SyntheticDepth.h`, `tests/data/sessions/**`,
+`pmtrack/CMakeLists.txt`, docs (architecture, decisions D-063..D-065, tasks, this file).
+Manual visual check: `PMTRACK_DEMO_SESSION_DIR=<dir> pmtrack_tests --gtest_also_run_disabled_tests --gtest_filter=*WriteDemoSession`
+then `pmtrack_replay <dir> --rig pmtrack/tests/data/rigs/sim-pooltable-8ft.json --catalog pmtrack/tests/data/catalog_v1 --out <png dir> --every 15`.
+Open points: (1) depth rays use the raw CAM_B lens (D-065.1) - verify on the first real table recording; (2) pose angle noise
+at far table corners (sparse samples) wants temporal filtering in M2-07; (3) `TrackAssigner` is a stand-in.
+Next recommended: M2-07 fusion tracker (one-Euro, settle rule, uses `OcclusionZone`), then M2-01 device source and the first
+real S2 table recording through `pmtrack_replay`.
+
 ## PMTrack core: rig, pipeline, logging, catalogue (2026-12-18, D-061, cards M1-08 / M2-02 / M2-12 / M2-08; branch feat/pmtrack-core)
 
 Built on the reviewed skeleton (feat/pmtrack-skeleton). New: header-only `pmt::Lens`, `RigProfile`/`TableFrame`/`ReadabilityMap`

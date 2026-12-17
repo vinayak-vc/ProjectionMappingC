@@ -973,3 +973,20 @@ in the skin list ("2/2: Surface probe").
    no longer lists or selects it.
 **Limits:** an enclosed side face inside a skin would now be filled with content; the outermost margin (no camera
 samples, extrapolated) can still look wavy. Joint lens estimation verified in simulation only.
+
+## D-060 2026-12-17 - PMTrack module skeleton
+
+**Context:** PMArtGen needs a native tabletop perception module (OAK camera to tracked objects). It must not disturb the
+existing SDK, HoloTrack or oakcam builds, and C# (Unity) will P/Invoke it, so the ABI needs to be stable from day one.
+**Decision:**
+1. New module `pmtrack/` (target `pmtrack`, output `PMTrackSDK`) enabled by `PMTRACK_BUILD` (default OFF), modelled on
+   `holotrack/` (D-029): independent DLL, no link to `pmsdk`, public headers under `include/PMTrack/` (shared include root,
+   not `pmtrack/include/` as the PMArtGen plan sketch shows, to match HoloTrack), own `PMTRACK_API` export macro.
+2. C API `pmt_*` per PMArtGen plan section 3.6 (status enum, POD structs with fixed arrays and fixed-width types,
+   opaque handle, thread-local last error, no exceptions across the boundary). Only version/error/config/create/destroy
+   work; start/stop return `PMT_ERROR_DEVICE` until the device card lands.
+3. The skeleton depends on the standard library only (gtest for tests); DepthAI/OpenCV are added by later cards.
+4. ABI struct layouts (`pmt_object_t` 88 B, `pmt_stats_t` 40 B, `pmt_config_t` 848 B) are pinned by tests.
+5. CI configures the existing matrix with `-DPMTRACK_BUILD=ON` and runs `pmtrack_tests` through `ctest`.
+**Consequences:** later cards fill the stubs without ABI churn; any layout change must update `LayoutTests.cpp` and the
+C# binding together. PMTrack version (0.1.0) is independent of the SDK version. CI result is unverified until pushed.

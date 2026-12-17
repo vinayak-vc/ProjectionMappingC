@@ -21,14 +21,19 @@ int FrameRing::IndexOf(const Frame* f) const {
 }
 
 Frame* FrameRing::BeginWrite() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (shutdown_)
-        return nullptr;
-    for (int i = 0; i < kSlots; ++i) {
-        if (state_[static_cast<size_t>(i)] == State::Free) {
-            state_[static_cast<size_t>(i)] = State::Writing;
-            return &frames_[static_cast<size_t>(i)];
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        if (shutdown_)
+            return nullptr;
+        for (int i = 0; i < kSlots; ++i) {
+            if (state_[static_cast<size_t>(i)] == State::Free) {
+                state_[static_cast<size_t>(i)] = State::Writing;
+                return &frames_[static_cast<size_t>(i)];
+            }
         }
+        if (!lossless_)
+            break;
+        slotCv_.wait(lock);
     }
     // All slots busy: the writer holds none, the reader holds at most one, so a Ready slot exists.
     if (readyCount_ > 0) {
@@ -56,10 +61,13 @@ void FrameRing::CommitWrite(Frame* f) {
 }
 
 void FrameRing::AbortWrite(Frame* f) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const int i = IndexOf(f);
-    if (i >= 0)
-        state_[static_cast<size_t>(i)] = State::Free;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const int i = IndexOf(f);
+        if (i >= 0)
+            state_[static_cast<size_t>(i)] = State::Free;
+    }
+    slotCv_.notify_one();
 }
 
 Frame* FrameRing::TryRead() {
@@ -88,10 +96,13 @@ Frame* FrameRing::WaitRead() {
 }
 
 void FrameRing::ReleaseRead(Frame* f) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const int i = IndexOf(f);
-    if (i >= 0)
-        state_[static_cast<size_t>(i)] = State::Free;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const int i = IndexOf(f);
+        if (i >= 0)
+            state_[static_cast<size_t>(i)] = State::Free;
+    }
+    slotCv_.notify_one();
 }
 
 void FrameRing::Shutdown() {
@@ -100,6 +111,7 @@ void FrameRing::Shutdown() {
         shutdown_ = true;
     }
     cv_.notify_all();
+    slotCv_.notify_all();
 }
 
 int FrameRing::queued() const {

@@ -4,7 +4,8 @@
  *
  * STATUS: version, error reporting, configuration, handle lifetime, rig profile + catalogue loading,
  * the synthetic frame source ("synthetic:" replayPath), perception thread, snapshots, stats, debug
- * images and logging are functional. The live OAK device (M2-01) and replay are not yet implemented.
+ * images, logging, session replay (any other @c replayPath is a session folder) and session
+ * recording are functional. The live OAK device (M2-01) is not yet implemented.
  *
  * All functions validate their arguments and never throw across the boundary; failures return a
  * non-zero @ref pmt_status_t (or null) and set a per-thread message retrievable via
@@ -40,8 +41,11 @@ PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
 
 /**
  * @brief Start capture and perception. @c replayPath "synthetic:" (optionally "synthetic:fps=60,w=64,h=48")
- *        selects the deterministic synthetic source. The live device returns PMT_ERROR_DEVICE
- *        ("live device not implemented (M2-01)"); other replay paths return PMT_ERROR_DEVICE as well.
+ *        selects the deterministic synthetic source. Any other path is a recorded session folder
+ *        (optionally "<dir>?fast,speed=2,loop"): see ReplayFrameSource. Fast replay is lossless and
+ *        deterministic; stats deviceState becomes 2 when a replay has ended and all frames are
+ *        processed. The live device (empty path) returns PMT_ERROR_DEVICE ("live device not
+ *        implemented (M2-01)"); an unreadable session returns PMT_ERROR_IO.
  *        Starting a running tracker is a no-op (PMT_OK). A tracker can be stopped and started again.
  */
 PMTRACK_API pmt_status_t pmt_tracker_start(pmt_tracker_t* t);
@@ -80,6 +84,20 @@ PMTRACK_API pmt_status_t pmt_tracker_get_stats_ex(pmt_tracker_t* t, pmt_stats_ex
  */
 PMTRACK_API pmt_status_t pmt_tracker_copy_debug_image(pmt_tracker_t* t, int32_t which, uint8_t* buf, size_t cap,
                                                       int32_t* w, int32_t* h);
+
+/**
+ * @brief Start recording the frames processed by a started tracker into a new session folder
+ *        (format v1, streams "mono" and "depth", zlib; replayable via @c replayPath and readable
+ *        by the lab tools). The folder must not already contain a session. Frames are copied and
+ *        compressed on a worker thread; if it falls behind frames are dropped from the recording
+ *        (never from tracking).
+ * @return PMT_ERROR_DEVICE if the tracker is not started, PMT_ERROR_INVALID_ARGUMENT if a recording
+ *         is already active or @p dir is null/empty, PMT_ERROR_IO if the folder cannot be created.
+ */
+PMTRACK_API pmt_status_t pmt_record_start(pmt_tracker_t* t, const char* dir);
+
+/** @brief Finish the recording and finalise index.json. PMT_OK if none was active. */
+PMTRACK_API pmt_status_t pmt_record_stop(pmt_tracker_t* t);
 
 /**
  * @brief Reload the rig profile from the configured rigProfilePath (after recalibration). On failure the

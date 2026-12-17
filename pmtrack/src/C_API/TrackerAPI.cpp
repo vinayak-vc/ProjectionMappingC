@@ -129,6 +129,27 @@ PMTRACK_API pmt_status_t pmt_tracker_stop(pmt_tracker_t* t) {
     });
 }
 
+PMTRACK_API pmt_status_t pmt_record_start(pmt_tracker_t* t, const char* dir) {
+    return Guard([&]() -> pmt_status_t {
+        if (t == nullptr) { SetError("pmt_record_start: null handle"); return PMT_ERROR_INVALID_HANDLE; }
+        if (dir == nullptr || dir[0] == '\0') { SetError("pmt_record_start: dir is null or empty"); return PMT_ERROR_INVALID_ARGUMENT; }
+        pmt_status_t st = PMT_OK;
+        pmt::Result r = t->core.StartRecording(dir, &st);
+        if (!r) { SetError(r.message.c_str()); return st; }
+        return PMT_OK;
+    });
+}
+
+PMTRACK_API pmt_status_t pmt_record_stop(pmt_tracker_t* t) {
+    return Guard([&]() -> pmt_status_t {
+        if (t == nullptr) { SetError("pmt_record_stop: null handle"); return PMT_ERROR_INVALID_HANDLE; }
+        pmt_status_t st = PMT_OK;
+        pmt::Result r = t->core.StopRecording(&st);
+        if (!r) { SetError(r.message.c_str()); return st; }
+        return PMT_OK;
+    });
+}
+
 PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t) {
     if (t == nullptr) return 0;
     return t->core.snapshots().LatestSeq();

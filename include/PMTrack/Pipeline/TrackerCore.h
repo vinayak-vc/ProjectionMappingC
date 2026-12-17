@@ -11,6 +11,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -22,6 +23,7 @@
 #include "PMTrack/Pipeline/FrameRing.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
 #include "PMTrack/Pipeline/StatsCollector.h"
+#include "PMTrack/Record/SessionRecorder.h"
 
 namespace pmt {
 
@@ -52,11 +54,25 @@ public:
     /** @brief Loaded catalogue, or null if none configured. */
     const Catalog* catalog() const noexcept { return catalog_.get(); }
 
+    /** @brief Called on the perception thread right after each snapshot is published. */
+    using SnapshotObserver = std::function<void(int64_t seq, int64_t deviceTimestampUs,
+                                                const pmt_object_t* objects, int32_t count)>;
+    /** @brief Install (or clear) the observer; only while the tracker is stopped. */
+    void SetSnapshotObserver(SnapshotObserver cb) { observer_ = std::move(cb); }
+
     /** @brief Start capture + perception; see pmt_tracker_start. */
     Result Start(pmt_status_t* status);
     /** @brief Stop and join; idempotent. */
     void Stop();
     bool running() const noexcept { return running_.load(); }
+
+    /**
+     * @brief Start recording the frames seen by the pipeline into a new session folder (needs a
+     *        started tracker). See SessionRecorder.
+     */
+    Result StartRecording(const std::string& dir, pmt_status_t* status);
+    /** @brief Finish the recording (drains the writer queue). Ok if none was active. */
+    Result StopRecording(pmt_status_t* status);
 
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
     StatsReport Stats() const;
@@ -72,6 +88,8 @@ private:
     };
 
     void CaptureLoop();
+    void CheckFinished();
+    Result StopRecordingLocked();
     void PerceptionLoop();
     void Process(const Frame& f);
 
@@ -85,7 +103,12 @@ private:
     std::unique_ptr<IFrameSource> source_;
     std::unique_ptr<FrameRing> ring_;
     std::thread capture_, perception_;
+    std::atomic<int64_t> captured_{0}, processed_{0};
+    std::atomic<bool> sourceEnded_{false};
+    std::mutex recMutex_;
+    std::shared_ptr<SessionRecorder> recorder_;
 
+    SnapshotObserver observer_;
     SnapshotBuffer snapshots_;
     StatsCollector stats_;
     int64_t publishSeq_ = 0; ///< Monotonic across restarts (perception thread / Stop only).

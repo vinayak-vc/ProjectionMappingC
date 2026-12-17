@@ -11,6 +11,7 @@
 
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED) # session payloads (zlib is already pulled in by opencv4)
 
 add_library(pmtrack_core STATIC
     src/Calib/RigProfile.cpp
@@ -19,6 +20,9 @@ add_library(pmtrack_core STATIC
     src/Catalog/Catalog.cpp
     src/Core/Log.cpp
     src/Pipeline/Frame.cpp
+    src/Pipeline/ReplayFrameSource.cpp
+    src/Record/Session.cpp
+    src/Record/SessionRecorder.cpp
     src/Pipeline/FrameRing.cpp
     src/Pipeline/SnapshotBuffer.cpp
     src/Pipeline/StatsCollector.cpp
@@ -26,7 +30,7 @@ add_library(pmtrack_core STATIC
     src/Pipeline/TrackerCore.cpp)
 target_include_directories(pmtrack_core PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
-target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB)
 pmsdk_apply_compiler_options(pmtrack_core)
 set_target_properties(pmtrack_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -66,7 +70,8 @@ if(PMSDK_BUILD_TESTS)
         tests/CatalogTests.cpp
         tests/LayoutTests.cpp
         tests/LogTests.cpp
-        tests/PipelineTests.cpp)
+        tests/PipelineTests.cpp
+        tests/SessionTests.cpp)
     target_link_libraries(pmtrack_tests PRIVATE pmtrack pmtrack_core nlohmann_json::nlohmann_json GTest::gtest_main)
     target_compile_definitions(pmtrack_tests PRIVATE PMTRACK_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     pmsdk_apply_compiler_options(pmtrack_tests)

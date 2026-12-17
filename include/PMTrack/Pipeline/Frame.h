@@ -56,6 +56,11 @@ public:
     virtual bool Read(Frame& out) = 0;
     /** @brief Short description for logs. */
     virtual std::string Describe() const = 0;
+    /**
+     * @brief True if the pipeline must not drop frames from this source (offline replay at full
+     *        speed): the capture thread then waits for a free ring slot. Default false (live).
+     */
+    virtual bool Lossless() const { return false; }
 };
 
 } // namespace pmt

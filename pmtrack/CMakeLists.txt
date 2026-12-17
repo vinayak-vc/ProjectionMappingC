@@ -11,7 +11,7 @@
 
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Threads REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc) # perception: morphology, components, minAreaRect (D-063)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc objdetect) # perception: morphology, components, minAreaRect (D-063); ArUco glyphs (D-066)
 find_package(ZLIB REQUIRED) # session payloads (zlib is already pulled in by opencv4)
 
 add_library(pmtrack_core STATIC
@@ -36,7 +36,7 @@ add_library(pmtrack_core STATIC
     src/Pipeline/TrackerCore.cpp)
 target_include_directories(pmtrack_core PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
-target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc)
+target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc opencv_objdetect)
 pmsdk_apply_compiler_options(pmtrack_core)
 set_target_properties(pmtrack_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -78,8 +78,14 @@ if(PMSDK_BUILD_TESTS)
         tests/LogTests.cpp
         tests/PerceptionTests.cpp
         tests/PipelineTests.cpp
-        tests/SessionTests.cpp)
-    target_link_libraries(pmtrack_tests PRIVATE pmtrack pmtrack_core nlohmann_json::nlohmann_json GTest::gtest_main)
+        tests/SessionTests.cpp
+        tests/HarnessTests.cpp
+        tests/synthetic/IrRenderer.cpp
+        tests/synthetic/Scenario.cpp)
+    # The synthetic harness (tests/synthetic, M2-14) uses OpenCV directly (marker patterns, blur, noise).
+    target_include_directories(pmtrack_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/synthetic)
+    target_link_libraries(pmtrack_tests PRIVATE pmtrack pmtrack_core nlohmann_json::nlohmann_json GTest::gtest_main
+        opencv_core opencv_imgproc opencv_objdetect)
     target_compile_definitions(pmtrack_tests PRIVATE PMTRACK_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     pmsdk_apply_compiler_options(pmtrack_tests)
     include(GoogleTest)

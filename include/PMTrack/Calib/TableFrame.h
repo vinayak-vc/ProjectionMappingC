@@ -35,6 +35,12 @@ public:
     /** @brief Table point (mm, at height @p z) to pixel. False if behind the camera. */
     bool TableToPixel(double x, double y, double z, Vec2* px) const;
 
+    /** @brief Rotate a camera-frame direction into the table frame (R^T d; not normalised). */
+    Vec3 CameraDirToTable(Vec3 d) const noexcept {
+        return {R_[0] * d.x + R_[3] * d.y + R_[6] * d.z, R_[1] * d.x + R_[4] * d.y + R_[7] * d.z,
+                R_[2] * d.x + R_[5] * d.y + R_[8] * d.z};
+    }
+
     /** @brief True if @p px lies inside the sensor. */
     bool InImage(Vec2 px) const noexcept {
         return px.x >= 0.0 && px.y >= 0.0 && px.x <= width_ - 1 && px.y <= height_ - 1;

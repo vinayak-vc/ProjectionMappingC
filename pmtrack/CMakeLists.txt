@@ -20,7 +20,11 @@ add_library(pmtrack_core STATIC
     src/Calib/ReadabilityMap.cpp
     src/Catalog/Catalog.cpp
     src/Core/Log.cpp
+    src/Perception/ArmFilter.cpp
+    src/Perception/BookFit.cpp
     src/Perception/DepthChannel.cpp
+    src/Perception/DepthPerception.cpp
+    src/Perception/TrackAssigner.cpp
     src/Pipeline/Frame.cpp
     src/Pipeline/ReplayFrameSource.cpp
     src/Record/Session.cpp

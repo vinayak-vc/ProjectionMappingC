@@ -33,6 +33,10 @@ struct ObjectType {
     int cls = 0; ///< 0 card, 1 book, 2 mold (matches pmt_class_t).
     std::array<double, 2> sizeMm{};
     double heightMm = 0.0;
+    bool hasHeightRange = false;
+    std::array<double, 2> heightRangeMm{}; ///< [min, max] accepted height (optional in object.json).
+    bool hasSizeRange = false;
+    std::array<double, 2> sizeRangeMinMm{}, sizeRangeMaxMm{}; ///< Accepted footprint [x, y] range (optional).
     double glyphSizeMm = 0.0; ///< 0 if not given.
     std::vector<std::array<double, 2>> outline;
     std::string model;         ///< Empty if null/absent.

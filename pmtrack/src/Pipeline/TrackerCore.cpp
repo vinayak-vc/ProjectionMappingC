@@ -174,6 +174,8 @@ Result TrackerCore::Start(pmt_status_t* status) {
         d->height.assign(n, 0);
         d->w = w;
         d->h = h;
+        d->hw = w;
+        d->hh = h;
         d->valid = d->hasDepth = d->hasIr = false;
     }
     stats_.Reset();
@@ -182,7 +184,18 @@ Result TrackerCore::Start(pmt_status_t* status) {
     sourceEnded_.store(false);
     runFrames_ = 0;
     lastState_.fill(-1);
+    objectCount_ = 0;
+    assigner_.Reset();
+    trackStates_.clear();
+    if (perc_)
+        perc_->Reset();
+    {
+        std::lock_guard<std::mutex> sumLock(summaryMutex_);
+        summary_ = PerceptionSummary{};
+    }
     source_ = std::move(src);
+    percFailedLogged_ = false;
+    (void)EnsurePerception(w, h); // build the ray LUT now (about 0.3 s) instead of on the first frame
     stats_.SetDeviceState(1);
     running_.store(true);
     capture_ = std::thread([this] { CaptureLoop(); });
@@ -259,22 +272,159 @@ void TrackerCore::PerceptionLoop() {
         const float perceptionMs = static_cast<float>(t1 - t0) / 1000.0f;
         const float latencyMs = static_cast<float>(t1 - f->hostTimestampUs) / 1000.0f;
         stats_.OnProcessed(perceptionMs, latencyMs, publishSeq_, f->deviceTimestampUs,
-                           static_cast<int32_t>(objects_.size()));
+                           objectCount_);
         ring_->ReleaseRead(f);
         processed_.fetch_add(1, std::memory_order_acq_rel);
         CheckFinished();
     }
 }
 
-// Placeholder perception (real depth/glyph/fusion arrives with M2-03..M2-07): renders the debug
-// images and publishes three deterministic objects whose fields all derive from the frame sequence,
-// which lets tests detect torn snapshots.
+// Builds (or rebuilds after a rig reload) the depth path for this frame's size; false if the depth
+// path cannot be used (no rig, frame does not match the rig camera): placeholder perception is used.
+bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
+    std::shared_ptr<const RigContext> rig = this->rig();
+    if (!rig)
+        return false;
+    if (fw != rig->frame.width() || fh != rig->frame.height()) {
+        if (!percFailedLogged_ && log::Enabled(pmsdk::LogLevel::Warn)) {
+            log::Warn("depth path disabled: frame " + std::to_string(fw) + "x" +
+                      std::to_string(fh) + " does not match rig camera " + rig->cameraName + " (" +
+                      std::to_string(rig->frame.width()) + "x" + std::to_string(rig->frame.height()) +
+                      "), using placeholder objects");
+            percFailedLogged_ = true;
+        }
+        return false;
+    }
+    if (perc_ && percRig_ == rig)
+        return true;
+    std::unique_ptr<DepthPerception> p;
+    const int64_t t0 = SteadyNowUs();
+    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalog_.get(), {}, &p);
+    if (!r) {
+        if (!percFailedLogged_ && log::Enabled(pmsdk::LogLevel::Error))
+            log::Error("depth path unavailable: " + r.message);
+        percFailedLogged_ = true;
+        return false;
+    }
+    perc_ = std::move(p);
+    percRig_ = rig;
+    assigner_.Reset();
+    trackStates_.clear();
+    {
+        // Size the height debug images to the table grid (done once per build).
+        std::lock_guard<std::mutex> lock(debugMutex_);
+        const size_t cells = static_cast<size_t>(perc_->channel().cols()) * static_cast<size_t>(perc_->channel().rows());
+        for (DebugSet* d : {&debugPub_, &debugScratch_}) {
+            d->height.assign(cells, 0);
+            d->hw = perc_->channel().cols();
+            d->hh = perc_->channel().rows();
+        }
+    }
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("depth path ready: grid " + std::to_string(perc_->channel().cols()) + "x" +
+                  std::to_string(perc_->channel().rows()) + " @ " +
+                  std::to_string(perc_->channel().cellMm()) + " mm, ray LUT " +
+                  std::to_string((SteadyNowUs() - t0) / 1000) + " ms");
+    return true;
+}
+
 void TrackerCore::Process(const Frame& f) {
     ++runFrames_;
+    if (f.hasDepth && EnsurePerception(f.width, f.height))
+        ProcessDepthPath(f);
+    else if (perc_ && !f.hasDepth)
+        PublishObjects(f); // IR-only frame while the depth path is active: keep the last objects
+    else
+        ProcessPlaceholder(f);
+}
+
+// Real perception: depth channel -> arm filter -> fitters -> placeholder track ids.
+void TrackerCore::ProcessDepthPath(const Frame& f) {
+    DebugSet& d = debugScratch_;
+    const size_t n = static_cast<size_t>(f.width) * static_cast<size_t>(f.height);
+    perc_->Process(f.depthMm.data(), f.width, f.height, &pframe_);
+    const int planeMm = static_cast<int>(percRig_->frame.cameraPosition().z);
+    d.hasDepth = f.hasDepth;
+    d.hasIr = f.hasIr;
+    for (size_t i = 0; i < n; ++i)
+        d.depth[i] = static_cast<uint8_t>(std::clamp((static_cast<int>(f.depthMm[i]) - (planeMm - 100)) * 255 / 200, 0, 255));
+    const size_t cells = static_cast<size_t>(perc_->channel().cols()) * static_cast<size_t>(perc_->channel().rows());
+    if (d.height.size() != cells)
+        d.height.assign(cells, 0);
+    perc_->channel().RenderHeightImage(d.height.data());
+    d.hw = perc_->channel().cols();
+    d.hh = perc_->channel().rows();
+    if (f.hasIr)
+        std::memcpy(d.ir.data(), f.ir.data(), n);
+    d.valid = true;
+    {
+        std::lock_guard<std::mutex> lock(debugMutex_);
+        debugPub_.depth.swap(d.depth);
+        debugPub_.height.swap(d.height);
+        debugPub_.hw = d.hw;
+        debugPub_.hh = d.hh;
+        debugPub_.hasDepth = true;
+        if (f.hasIr) {
+            debugPub_.ir.swap(d.ir);
+            debugPub_.hasIr = true;
+        }
+        debugPub_.valid = true;
+    }
+    {
+        std::lock_guard<std::mutex> lock(summaryMutex_);
+        summary_.valid = true;
+        summary_.deviceTimestampUs = f.deviceTimestampUs;
+        summary_.blobCount = static_cast<int>(pframe_.depth.blobs.size());
+        summary_.candidateCount = static_cast<int>(pframe_.candidates.size());
+        summary_.unclassifiedCount = static_cast<int>(pframe_.unclassified.size());
+        summary_.depthMs = pframe_.depth.totalMs;
+        summary_.zones = pframe_.zones;
+        summary_.blobs = pframe_.depth.blobs;
+    }
+    objectCount_ = assigner_.Update(pframe_.candidates, pframe_.zones, f.deviceTimestampUs, objects_.data(),
+                                    static_cast<int>(objects_.size()));
+    // Debug log of every state transition (plan 3.9).
+    if (log::Enabled(pmsdk::LogLevel::Debug)) {
+        std::map<int, int> now;
+        for (int i = 0; i < objectCount_; ++i) {
+            const pmt_object_t& o = objects_[static_cast<size_t>(i)];
+            now[o.trackId] = o.state;
+            auto it = trackStates_.find(o.trackId);
+            if (it == trackStates_.end() || it->second != o.state)
+                log::Debug("track " + std::to_string(o.trackId) + " (" + o.typeId + "): " +
+                           (it == trackStates_.end() ? "NEW" : StateName(it->second)) + " -> " + StateName(o.state));
+        }
+        for (const auto& kv : trackStates_)
+            if (now.find(kv.first) == now.end())
+                log::Debug("track " + std::to_string(kv.first) + ": " + StateName(kv.second) + " -> REMOVED");
+        trackStates_ = std::move(now);
+    }
+    PublishObjects(f);
+}
+
+void TrackerCore::PublishObjects(const Frame& f) {
+    snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);
+    if (observer_)
+        observer_(publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);
+}
+
+TrackerCore::PerceptionSummary TrackerCore::LastPerception() const {
+    std::lock_guard<std::mutex> lock(summaryMutex_);
+    return summary_;
+}
+
+// Placeholder perception (used without a rig profile or when the frame does not match the rig
+// camera): renders the debug images and publishes three deterministic objects whose fields all
+// derive from the frame sequence, which lets tests detect torn snapshots.
+void TrackerCore::ProcessPlaceholder(const Frame& f) {
     DebugSet& d = debugScratch_;
     const size_t n = static_cast<size_t>(f.width) * static_cast<size_t>(f.height);
     d.hasDepth = f.hasDepth;
     d.hasIr = f.hasIr;
+    if (d.height.size() != n)
+        d.height.assign(n, 0);
+    d.hw = f.width;
+    d.hh = f.height;
     if (f.hasDepth) {
         const int plane = SyntheticFrameSource::kTableDepthMm;
         for (size_t i = 0; i < n; ++i) {
@@ -293,6 +443,8 @@ void TrackerCore::Process(const Frame& f) {
         if (f.hasDepth) {
             debugPub_.depth.swap(d.depth);
             debugPub_.height.swap(d.height);
+            debugPub_.hw = d.hw;
+            debugPub_.hh = d.hh;
             debugPub_.hasDepth = true;
         }
         if (f.hasIr) {
@@ -301,11 +453,9 @@ void TrackerCore::Process(const Frame& f) {
         }
         debugPub_.valid = true;
     }
-    // Re-sync scratch after swap so the next frame can render into valid-sized buffers.
-    // (swap keeps sizes equal, so nothing to do.)
 
     const double base = static_cast<double>(f.seq);
-    for (size_t i = 0; i < objects_.size(); ++i) {
+    for (size_t i = 0; i < 3; ++i) {
         pmt_object_t& o = objects_[i];
         std::memset(&o, 0, sizeof o);
         o.trackId = static_cast<int32_t>(i) + 1;
@@ -333,11 +483,8 @@ void TrackerCore::Process(const Frame& f) {
         o.confidence = 1.0f;
         o.deviceTimestampUs = f.deviceTimestampUs;
     }
-    snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(),
-                       static_cast<int32_t>(objects_.size()));
-    if (observer_)
-        observer_(publishSeq_, f.deviceTimestampUs, objects_.data(),
-                  static_cast<int32_t>(objects_.size()));
+    objectCount_ = 3;
+    PublishObjects(f);
 }
 
 Result TrackerCore::StartRecording(const std::string& dir, pmt_status_t* status) {
@@ -438,8 +585,8 @@ pmt_status_t TrackerCore::CopyDebugImage(int32_t which, uint8_t* buf, size_t cap
         *w = *h = 0;
         return PMT_OK;
     }
-    *w = debugPub_.w;
-    *h = debugPub_.h;
+    *w = which == PMT_IMAGE_HEIGHT ? debugPub_.hw : debugPub_.w;
+    *h = which == PMT_IMAGE_HEIGHT ? debugPub_.hh : debugPub_.h;
     if (buf == nullptr && cap == 0)
         return PMT_OK; // size query
     if (buf == nullptr || cap < src.size()) {

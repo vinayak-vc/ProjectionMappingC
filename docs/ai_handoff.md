@@ -1,5 +1,16 @@
 # AI Agent Handoff Document
 
+## Table calibration C1-C4 for PMArtGen (2026-12-18, D-061)
+
+Branch `feat/calib-table` (from main). New `Runtime/Calibration/Table/*` (PMSDKRigMath, PMSDKPlanarPose, PMSDKTableFrame = C1,
+PMSDKTablePose = C2, PMSDKTableValidation = C3, PMSDKRigProfile/Export + PMSDKJson = C4, PMSDKTableCalibration = native
+undistort glue) and tests `PMSDKTableCalibrationTests` + `PMSDKSyntheticRig` + `PMSDKJsonSchemaCheck` + `TestData/rig.schema.json`
+(copy of the PMArtGen schema). Synthetic only; the rig is not mounted. Conventions are in D-061 (T_a_b = a -> b, table
++Z up, OpenCV frames, y-down pixels, raster y-up converted only in `PMSDKPinhole`). Note: planar data cannot reveal a y-flip
+(reprojection stays 0); only C3 validation catches it. Tests run in a standalone harness project (`C:/Unity/PMSDK_CalibHarness`,
+not committed; the old tests there fail on DllNotFoundException for the native plugin, the new ones do not need it).
+Next: marker detector, rig run of C1-C4, wizard UI. Files: see `git diff main --stat`.
+
 ## Learned projector lens, hole filling, probe fix (2026-11-18, D-059)
 
 User recalibrated twice without entering a lens: 884 px / 1.10 H, equal cells, but enclosed black patches. Added the

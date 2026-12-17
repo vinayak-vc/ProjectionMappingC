@@ -974,7 +974,7 @@ in the skin list ("2/2: Surface probe").
 **Limits:** an enclosed side face inside a skin would now be filled with content; the outermost margin (no camera
 samples, extrapolated) can still look wavy. Joint lens estimation verified in simulation only.
 
-## D-061 2026-12-18 - Table calibration C1-C4 for PMArtGen (table frame, projector pose, validation, rig export)
+## D-062 2026-12-18 - Table calibration C1-C4 for PMArtGen (table frame, projector pose, validation, rig export)
 
 **Context:** PMArtGen (top-down projector + camera over a pool table) needs the projector and camera in a common table
 frame, to about 2 mm. The existing projector calibration (D-052..D-059) works in the camera frame with a self-calibrated
@@ -1004,4 +1004,4 @@ or fixed lens and a depth-median scale (~3 % off on hardware, D-053). Plan: PMAr
 **Verified:** synthetic rig mirroring `sim-pooltable-8ft` (27 EditMode tests, `PMSDKTableCalibrationTests`).
 **NOT verified:** everything on hardware: real depth, ArUco centres, Gray-code decode quality, native undistortion of the
 OAK rational-14 model (`PMSDKTableCalibration.TryUndistort` wraps the existing native call; untested here), crosshair detection.
-**Numbering:** D-060 is used by the PMTrack skeleton branches; renumber on merge if D-061 collides.
+**Numbering:** renumbered from D-061 to D-062 (2026-12-18): D-060 = PMTrack skeleton, D-061 = PMTrack core (branch feat/pmtrack-core).

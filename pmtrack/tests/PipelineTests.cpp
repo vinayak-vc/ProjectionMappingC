@@ -522,12 +522,18 @@ TEST(PMTrackTracker, NoHeapAllocationPerFrameAfterWarmup) {
 
     pmt_test::g_allocCount = 0;
     pmt_test::g_countAllocs = true;
-    std::this_thread::sleep_for(
-        400ms); // test thread sleeps; only the pipeline threads can allocate
+    // Wait for a frame COUNT (not a fixed time): under parallel ctest or GPU load a fixed
+    // 400 ms window sometimes covered exactly 50 frames and flaked. Polling latest_seq and
+    // sleeping do not allocate, so only the pipeline threads can bump the counter.
+    constexpr int64_t kMinFrames = 60;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (pmt_tracker_latest_seq(t) - before < kMinFrames && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
     pmt_test::g_countAllocs = false;
 
     const int64_t frames = pmt_tracker_latest_seq(t) - before;
-    EXPECT_GT(frames, 50) << "window must cover many frames";
+    EXPECT_GE(frames, kMinFrames) << "window must cover many frames";
     EXPECT_EQ(pmt_test::g_allocCount.load(), 0)
         << "heap allocations on the capture/perception threads over " << frames << " frames";
     pmt_tracker_destroy(t);

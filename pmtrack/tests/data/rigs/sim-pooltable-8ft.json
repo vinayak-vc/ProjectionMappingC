@@ -1,0 +1,231 @@
+{
+  "schema": "pmartgen.rig/1",
+  "rigId": "sim-pooltable-8ft",
+  "createdUtc": "2026-12-17T00:00:00Z",
+  "synthetic": true,
+  "notes": "SYNTHETIC profile for development before the rig is mounted (D-20). Camera intrinsics: OAK-D-PRO-W-97 factory values (first 8 distortion coefficients, rest 0). Projector: SMX lens f=901 px, cy=1.04 H (SDK D-052). Geometry: camera centred 1.2 m above table; projector lens 1.35 m above table (7 ft from floor), 680 mm from table centre towards -Y (over the near long rail).",
+  "table": {
+    "playSurfaceMm": [
+      2235,
+      1118
+    ]
+  },
+  "cameras": {
+    "CAM_A": {
+      "sensor": "OV9782",
+      "size": [
+        1280,
+        800
+      ],
+      "K": [
+        [
+          569.254,
+          0,
+          638.422
+        ],
+        [
+          0,
+          568.908,
+          403.061
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "model": "opencv-rational-14",
+      "dist": [
+        2.9864,
+        0.81534,
+        -2.1576e-05,
+        0.00016559,
+        0.010826,
+        3.342,
+        1.6942,
+        0.10427,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "T_cam_table": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1,
+          1200
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    "CAM_B": {
+      "sensor": "OV9282",
+      "size": [
+        1280,
+        800
+      ],
+      "K": [
+        [
+          574.314,
+          0,
+          632.76
+        ],
+        [
+          0,
+          574.294,
+          409.624
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "model": "opencv-rational-14",
+      "dist": [
+        8.0207,
+        2.7458,
+        -0.0001491,
+        0.00015645,
+        0.053529,
+        8.4004,
+        5.2801,
+        0.4131,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "T_cam_table": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1,
+          1200
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ]
+    }
+  },
+  "projectors": [
+    {
+      "id": "P1",
+      "model": "SMX MX-LK4800ST",
+      "size": [
+        1920,
+        1080
+      ],
+      "K": [
+        [
+          901,
+          0,
+          960
+        ],
+        [
+          0,
+          901,
+          1123.2
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "dist": [
+        0,
+        0
+      ],
+      "T_proj_table": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          -680
+        ],
+        [
+          0,
+          0,
+          -1,
+          1350
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "reprojRmsPx": null,
+      "validation": null
+    }
+  ],
+  "playArea": [
+    [
+      -1107.5,
+      -549.0
+    ],
+    [
+      1107.5,
+      -549.0
+    ],
+    [
+      1107.5,
+      549.0
+    ],
+    [
+      -1107.5,
+      549.0
+    ]
+  ],
+  "readability": {
+    "cellMm": 10,
+    "pxNeeded": 24,
+    "grid": null
+  }
+}

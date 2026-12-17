@@ -941,7 +941,7 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Outer margin of a skin (no camera samples) is extrapolated and can look wavy - decide: keep, or clip to the measured area
 - [ ] Idea from user: two cameras (left / right, overlapping centre) - not designed yet
 
-## Table calibration C1-C4 for PMArtGen (2026-12-18, D-061, branch feat/calib-table)
+## Table calibration C1-C4 for PMArtGen (2026-12-18, D-062, branch feat/calib-table)
 - [x] C1 `PMSDKTableFrame`: plane RANSAC + 4 corner markers, metric scale from marker distances (sim: < 1 mm / 0.1 deg with 0.3 px, 3 % depth error)
 - [x] C2 `PMSDKTablePose`: camera rays x table plane -> planar PnP (homography RANSAC + LM, fixed lens) (sim: 0.03 mm / 0.005 deg, 0.43 px per axis)
 - [x] C3 `PMSDKTableValidation`: 5 x 3 crosshairs + step points, residual report JSON/PNG, 2 mm median / 3 mm max

@@ -143,6 +143,24 @@ void ParseInto(const json& j, ObjectType* t) {
                      hi = Number((*it)[1], "heightRangeMm[1]");
         if (lo < 0 || hi < lo)
             Fail("heightRangeMm", "expected 0 <= min <= max");
+        t->hasHeightRange = true;
+        t->heightRangeMm = {lo, hi};
+    }
+
+    if (auto it = j.find("sizeRangeMm"); it != j.end()) {
+        if (!it->is_object())
+            Fail("sizeRangeMm", "expected {min: [x, y], max: [x, y]}");
+        const json& mn = Require(*it, "min", "sizeRangeMm");
+        const json& mx = Require(*it, "max", "sizeRangeMm");
+        if (!mn.is_array() || mn.size() != 2 || !mx.is_array() || mx.size() != 2)
+            Fail("sizeRangeMm", "min and max must be [x, y]");
+        for (size_t i = 0; i < 2; ++i) {
+            t->sizeRangeMinMm[i] = Number(mn[i], "sizeRangeMm.min[" + std::to_string(i) + "]");
+            t->sizeRangeMaxMm[i] = Number(mx[i], "sizeRangeMm.max[" + std::to_string(i) + "]");
+            if (t->sizeRangeMinMm[i] <= 0 || t->sizeRangeMaxMm[i] < t->sizeRangeMinMm[i])
+                Fail("sizeRangeMm", "expected 0 < min <= max");
+        }
+        t->hasSizeRange = true;
     }
 
     if (auto it = j.find("glyph"); it != j.end()) {

@@ -1,0 +1,43 @@
+/**
+ * @file ObjectFit.h
+ * @brief Object candidates produced from depth blobs and the fitter extension point.
+ *
+ * IObjectFitter is where further depth-based classes plug in: the M4 mold matcher (height-map template
+ * NCC + ICP, plan 3.5 step 6) implements it next to BookFitter, and a fitter list in DepthPerception
+ * is tried in order (first that accepts a blob wins). Card (glyph) detection is a separate channel and
+ * will feed the same ObjectCandidate type into fusion.
+ *
+ * Thread-safety: fitters are immutable after construction (const Fit()).
+ */
+#pragma once
+
+#include <string>
+
+#include "PMTrack/C_API/Types.h"
+#include "PMTrack/Perception/DepthChannel.h"
+
+namespace pmt {
+
+/** @brief A classified, posed object seen in one frame (table frame, mm / degrees). */
+struct ObjectCandidate {
+    pmt_class_t cls = PMT_CLASS_BOOK;
+    std::string typeId;           ///< Catalogue type id (e.g. "book.generic").
+    int instanceId = -1;
+    int team = -1;
+    double x = 0.0, y = 0.0;      ///< Table mm.
+    double thetaDeg = 0.0;        ///< Degrees; for symmetric classes folded into [0, 180).
+    double heightMm = 0.0;
+    double longMm = 0.0, shortMm = 0.0;
+    double confidence = 0.0;      ///< [0, 1].
+    int blobId = -1;
+};
+
+/** @brief Turns one non-arm blob into an object candidate, or declines. */
+class IObjectFitter {
+public:
+    virtual ~IObjectFitter() = default;
+    /** @return true and fill @p out if the blob is this fitter's class. */
+    virtual bool Fit(const DepthBlob& blob, ObjectCandidate* out) const = 0;
+};
+
+} // namespace pmt

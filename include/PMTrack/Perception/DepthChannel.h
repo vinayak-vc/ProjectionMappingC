@@ -37,6 +37,7 @@ struct DepthConfig {
     int holeFillMinNeighbours = 6;   ///< ... if at least this many valid cells surround the hole.
     double holeFillMaxRangeMm = 6.0; ///< ... and their valid neighbours differ by at most this (else it is an occlusion shadow).
     double topGradientMm = 2.5;      ///< Top-surface samples differ from each image neighbour by at most this (excludes walls/edges).
+    double minTopCoverage = 0.55;    ///< Below this share of the blob area seen as top surface, the pose uses the rectangle instead.
     int openIterations = 1;          ///< Morphological opening (3x3) iterations.
     int closeIterations = 2;         ///< Morphological closing (3x3) iterations.
     double minBlobAreaMm2 = 600.0;   ///< Smaller components are dropped as noise.
@@ -65,6 +66,8 @@ struct DepthBlob {
     Vec2 poseCenter;             ///< Table mm.
     double poseLongMm = 0.0, poseShortMm = 0.0;
     double thetaDeg = 0.0;       ///< Direction of the long axis, CCW from +X in the table frame, in [0, 180).
+    double topCoverage = 0.0;    ///< Footprint area of the top-surface samples / blob area (about 0.8-1.0 when the top is fully seen).
+    bool poseFromSamples = false; ///< False: the pose fell back to the rectangle (top partly hidden in this frame, or no samples).
     Vec2 bboxMin, bboxMax;       ///< Axis-aligned bounds (table mm).
     bool touchesBorder = false;  ///< Within borderMarginMm of the play-area edge.
     std::vector<Vec2> hull;      ///< Convex hull (table mm), counter-clockwise.

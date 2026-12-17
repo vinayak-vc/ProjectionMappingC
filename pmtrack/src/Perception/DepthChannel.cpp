@@ -485,12 +485,20 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
             b.rectShortMm = std::min(rr.size.width, rr.size.height) * cell;
             b.rectangularity = b.rectLongMm * b.rectShortMm > 0 ? areaMm2 / (b.rectLongMm * b.rectShortMm) : 0.0;
             std::vector<cv::Point2f> hull;
-            // The grid's y axis equals the table's y axis (no flip), so OpenCV's y-down 'clockwise' is
-            // counter-clockwise in the table frame.
-            cv::convexHull(a.corners, hull, true, true);
+            cv::convexHull(a.corners, hull, false, true);
             b.hull.reserve(hull.size());
             for (const cv::Point2f& p : hull)
                 b.hull.push_back({m.x0 + p.x * cell, m.y0 + p.y * cell});
+            // Counter-clockwise in the (y up) table frame: make the orientation explicit via the
+            // signed area instead of relying on OpenCV's y-down convention.
+            double signedArea = 0.0;
+            for (size_t k = 0; k < b.hull.size(); ++k) {
+                const Vec2& p0 = b.hull[k];
+                const Vec2& p1 = b.hull[(k + 1) % b.hull.size()];
+                signedArea += p0.x * p1.y - p1.x * p0.y;
+            }
+            if (signedArea < 0.0)
+                std::reverse(b.hull.begin(), b.hull.end());
             float minx = 1e30f, miny = 1e30f, maxx = -1e30f, maxy = -1e30f;
             for (const cv::Point2f& p : a.corners) {
                 minx = std::min(minx, p.x);
@@ -502,7 +510,9 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
             b.bboxMax = {m.x0 + maxx * cell, m.y0 + maxy * cell};
             // Pose from the interior samples; falls back to the rectangle for blobs without interior.
             double deg = 0.0;
-            if (a.w > 0) {
+            b.topCoverage = areaMm2 > 0 ? a.w / areaMm2 : 0.0;
+            const bool enough = a.w > 0 && b.topCoverage >= m.cfg.minTopCoverage;
+            if (enough) {
                 const double mx = a.wx / a.w, my = a.wy / a.w;
                 const double sxx = a.wxx / a.w - mx * mx, syy = a.wyy / a.w - my * my,
                              sxy = a.wxy / a.w - mx * my;
@@ -511,6 +521,7 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
                 const double l1 = tr / 2.0 + disc, l2 = std::max(0.0, tr / 2.0 - disc);
                 deg = 0.5 * std::atan2(2.0 * sxy, sxx - syy) * 180.0 / 3.14159265358979323846;
                 b.poseCenter = {mx, my};
+                b.poseFromSamples = true;
                 // Uniform rectangle: variance = L^2 / 12 (the samples stop about one pixel short of the
                 // edge, so the sizes read a few mm small).
                 b.poseLongMm = std::sqrt(12.0 * l1);

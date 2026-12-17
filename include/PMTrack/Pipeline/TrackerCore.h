@@ -14,12 +14,15 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <map>
 #include <thread>
 #include <vector>
 
 #include "PMTrack/C_API/Types.h"
 #include "PMTrack/Calib/ReadabilityMap.h"
 #include "PMTrack/Catalog/Catalog.h"
+#include "PMTrack/Perception/DepthPerception.h"
+#include "PMTrack/Perception/TrackAssigner.h"
 #include "PMTrack/Pipeline/FrameRing.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
 #include "PMTrack/Pipeline/StatsCollector.h"
@@ -74,6 +77,17 @@ public:
     /** @brief Finish the recording (drains the writer queue). Ok if none was active. */
     Result StopRecording(pmt_status_t* status);
 
+    /** @brief What the depth path found in the latest processed depth frame (copy; any thread). */
+    struct PerceptionSummary {
+        bool valid = false;               ///< False until a depth frame went through the real depth path.
+        int64_t deviceTimestampUs = 0;
+        int blobCount = 0, candidateCount = 0, unclassifiedCount = 0;
+        double depthMs = 0.0;             ///< DepthChannel time of that frame.
+        std::vector<OcclusionZone> zones; ///< Arm/hand occlusion zones (table mm) for the tracker.
+        std::vector<DepthBlob> blobs;     ///< All blobs, for diagnostics and tests.
+    };
+    PerceptionSummary LastPerception() const;
+
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
     StatsReport Stats() const;
     /** @brief See pmt_tracker_copy_debug_image. */
@@ -83,7 +97,8 @@ public:
 private:
     struct DebugSet {
         std::vector<uint8_t> depth, ir, height;
-        int32_t w = 0, h = 0;
+        int32_t w = 0, h = 0;   ///< Depth/IR image size.
+        int32_t hw = 0, hh = 0; ///< Height image size (the table grid in the real depth path).
         bool valid = false, hasDepth = false, hasIr = false;
     };
 
@@ -92,6 +107,10 @@ private:
     Result StopRecordingLocked();
     void PerceptionLoop();
     void Process(const Frame& f);
+    bool EnsurePerception(int32_t fw, int32_t fh);
+    void ProcessDepthPath(const Frame& f);
+    void ProcessPlaceholder(const Frame& f);
+    void PublishObjects(const Frame& f);
 
     pmt_config_t cfg_;
     std::shared_ptr<const RigContext> rig_;
@@ -113,8 +132,18 @@ private:
     StatsCollector stats_;
     int64_t publishSeq_ = 0; ///< Monotonic across restarts (perception thread / Stop only).
     int64_t runFrames_ = 0;  ///< Frames processed in this run.
-    std::array<pmt_object_t, 3> objects_{};
+    std::array<pmt_object_t, SnapshotBuffer::kMaxObjects> objects_{};
+    int objectCount_ = 0;
     std::array<int, 3> lastState_{};
+    // Real depth path (perception thread only, except summary_).
+    std::unique_ptr<DepthPerception> perc_;
+    std::shared_ptr<const RigContext> percRig_;
+    bool percFailedLogged_ = false;
+    TrackAssigner assigner_;
+    std::map<int, int> trackStates_;
+    PerceptionFrame pframe_;
+    mutable std::mutex summaryMutex_;
+    PerceptionSummary summary_;
 
     mutable std::mutex debugMutex_;
     DebugSet debugPub_, debugScratch_;

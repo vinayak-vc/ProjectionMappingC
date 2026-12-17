@@ -83,6 +83,7 @@ public:
         int64_t deviceTimestampUs = 0;
         int blobCount = 0, candidateCount = 0, unclassifiedCount = 0;
         double depthMs = 0.0;             ///< DepthChannel time of that frame.
+        double projectMs = 0.0, filterMs = 0.0, blobMs = 0.0; ///< ... split by stage.
         std::vector<OcclusionZone> zones; ///< Arm/hand occlusion zones (table mm) for the tracker.
         std::vector<DepthBlob> blobs;     ///< All blobs, for diagnostics and tests.
     };

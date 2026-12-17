@@ -98,6 +98,20 @@ add_executable(pmtrack_catalog_check tools/catalog_check.cpp)
 target_link_libraries(pmtrack_catalog_check PRIVATE pmtrack_core)
 pmsdk_apply_compiler_options(pmtrack_catalog_check)
 
+# Manual smoke/diagnostic tool: replays a session through the tracker (needs OpenCV imgcodecs for the
+# PNG dumps). Not part of CI; see docs/architecture.md (PMTrack replay). Optional ctest when
+# -DPMTRACK_REPLAY_SMOKE_DIR=<session> is given (e.g. the acc60 recording).
+find_package(OpenCV REQUIRED COMPONENTS imgcodecs)
+add_executable(pmtrack_replay tools/replay_tool.cpp)
+target_link_libraries(pmtrack_replay PRIVATE pmtrack_core opencv_core opencv_imgcodecs)
+pmsdk_apply_compiler_options(pmtrack_replay)
+set(PMTRACK_REPLAY_SMOKE_DIR "" CACHE PATH "Session folder for the optional pmtrack_replay_smoke ctest")
+if(PMSDK_BUILD_TESTS AND PMTRACK_REPLAY_SMOKE_DIR)
+    add_test(NAME pmtrack_replay_smoke
+        COMMAND pmtrack_replay ${PMTRACK_REPLAY_SMOKE_DIR} --max 300)
+    set_tests_properties(pmtrack_replay_smoke PROPERTIES LABELS "manual" TIMEOUT 600)
+endif()
+
 # --- Install (independent package export) ---
 include(GNUInstallDirs)
 install(TARGETS pmtrack pmtrack_catalog_check

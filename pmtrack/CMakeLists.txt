@@ -25,11 +25,11 @@ add_library(pmtrack_core STATIC
     src/Perception/CardChannel.cpp
     src/Perception/DepthChannel.cpp
     src/Perception/DepthPerception.cpp
-    src/Perception/TrackAssigner.cpp
     src/Pipeline/Frame.cpp
     src/Pipeline/ReplayFrameSource.cpp
     src/Record/Session.cpp
     src/Record/SessionRecorder.cpp
+    src/Tracking/TrackManager.cpp
     src/Pipeline/FrameRing.cpp
     src/Pipeline/SnapshotBuffer.cpp
     src/Pipeline/StatsCollector.cpp
@@ -81,6 +81,7 @@ if(PMSDK_BUILD_TESTS)
         tests/PipelineTests.cpp
         tests/SessionTests.cpp
         tests/CardChannelTests.cpp
+        tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/synthetic/IrRenderer.cpp
         tests/synthetic/Scenario.cpp)

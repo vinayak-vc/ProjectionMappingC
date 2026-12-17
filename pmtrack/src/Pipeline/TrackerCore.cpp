@@ -185,10 +185,12 @@ Result TrackerCore::Start(pmt_status_t* status) {
     runFrames_ = 0;
     lastState_.fill(-1);
     objectCount_ = 0;
-    assigner_.Reset();
+    tracker_.Reset();
     trackStates_.clear();
     if (perc_)
         perc_->Reset();
+    if (cards_)
+        cards_->Reset();
     {
         std::lock_guard<std::mutex> sumLock(summaryMutex_);
         summary_ = PerceptionSummary{};
@@ -308,7 +310,13 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
     }
     perc_ = std::move(p);
     percRig_ = rig;
-    assigner_.Reset();
+    cards_.reset();
+    if (catalog_) {
+        Result cr = CardChannel::Create(rig->frame, catalog_.get(), {}, &cards_);
+        if (!cr && log::Enabled(pmsdk::LogLevel::Warn))
+            log::Warn("card channel unavailable: " + cr.message);
+    }
+    tracker_.Reset();
     trackStates_.clear();
     {
         // Size the height debug images to the table grid (done once per build).
@@ -330,40 +338,54 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
 
 void TrackerCore::Process(const Frame& f) {
     ++runFrames_;
-    if (f.hasDepth && EnsurePerception(f.width, f.height))
-        ProcessDepthPath(f);
-    else if (perc_ && !f.hasDepth)
-        PublishObjects(f); // IR-only frame while the depth path is active: keep the last objects
-    else
+    if ((f.hasDepth || f.hasIr) && EnsurePerception(f.width, f.height)) {
+        if (f.hasDepth || cards_)
+            ProcessRealPath(f);
+        else
+            PublishObjects(f); // IR-only frame without a card channel: keep the last objects
+    } else {
         ProcessPlaceholder(f);
+    }
 }
 
-// Real perception: depth channel -> arm filter -> fitters -> placeholder track ids.
-void TrackerCore::ProcessDepthPath(const Frame& f) {
+// Real perception: depth channel -> arm filter -> fitters (books), card channel on the IR frame, then
+// fusion and tracking (TrackManager). Either channel may be absent in a frame.
+void TrackerCore::ProcessRealPath(const Frame& f) {
     DebugSet& d = debugScratch_;
     const size_t n = static_cast<size_t>(f.width) * static_cast<size_t>(f.height);
-    perc_->Process(f.depthMm.data(), f.width, f.height, &pframe_);
-    const int planeMm = static_cast<int>(percRig_->frame.cameraPosition().z);
-    d.hasDepth = f.hasDepth;
-    d.hasIr = f.hasIr;
-    for (size_t i = 0; i < n; ++i)
-        d.depth[i] = static_cast<uint8_t>(std::clamp((static_cast<int>(f.depthMm[i]) - (planeMm - 100)) * 255 / 200, 0, 255));
-    const size_t cells = static_cast<size_t>(perc_->channel().cols()) * static_cast<size_t>(perc_->channel().rows());
-    if (d.height.size() != cells)
-        d.height.assign(cells, 0);
-    perc_->channel().RenderHeightImage(d.height.data());
-    d.hw = perc_->channel().cols();
-    d.hh = perc_->channel().rows();
+    static const std::vector<ObjectCandidate> kNoCands;
+    static const std::vector<OcclusionZone> kNoZones;
+    const bool depthRan = f.hasDepth;
+    const bool cardsRan = f.hasIr && cards_ != nullptr;
+    if (depthRan)
+        perc_->Process(f.depthMm.data(), f.width, f.height, &pframe_);
+    if (cardsRan) {
+        if (!cards_->Process(f.ir.data(), f.width, f.height, &perc_->channel(), &cframe_))
+            cframe_ = CardFrame{};
+    }
+    if (depthRan) {
+        const int planeMm = static_cast<int>(percRig_->frame.cameraPosition().z);
+        for (size_t i = 0; i < n; ++i)
+            d.depth[i] = static_cast<uint8_t>(std::clamp((static_cast<int>(f.depthMm[i]) - (planeMm - 100)) * 255 / 200, 0, 255));
+        const size_t cells = static_cast<size_t>(perc_->channel().cols()) * static_cast<size_t>(perc_->channel().rows());
+        if (d.height.size() != cells)
+            d.height.assign(cells, 0);
+        perc_->channel().RenderHeightImage(d.height.data());
+        d.hw = perc_->channel().cols();
+        d.hh = perc_->channel().rows();
+    }
     if (f.hasIr)
         std::memcpy(d.ir.data(), f.ir.data(), n);
     d.valid = true;
     {
         std::lock_guard<std::mutex> lock(debugMutex_);
-        debugPub_.depth.swap(d.depth);
-        debugPub_.height.swap(d.height);
-        debugPub_.hw = d.hw;
-        debugPub_.hh = d.hh;
-        debugPub_.hasDepth = true;
+        if (depthRan) {
+            debugPub_.depth.swap(d.depth);
+            debugPub_.height.swap(d.height);
+            debugPub_.hw = d.hw;
+            debugPub_.hh = d.hh;
+            debugPub_.hasDepth = true;
+        }
         if (f.hasIr) {
             debugPub_.ir.swap(d.ir);
             debugPub_.hasIr = true;
@@ -374,18 +396,32 @@ void TrackerCore::ProcessDepthPath(const Frame& f) {
         std::lock_guard<std::mutex> lock(summaryMutex_);
         summary_.valid = true;
         summary_.deviceTimestampUs = f.deviceTimestampUs;
-        summary_.blobCount = static_cast<int>(pframe_.depth.blobs.size());
-        summary_.candidateCount = static_cast<int>(pframe_.candidates.size());
-        summary_.unclassifiedCount = static_cast<int>(pframe_.unclassified.size());
-        summary_.depthMs = pframe_.depth.totalMs;
-        summary_.projectMs = pframe_.depth.projectMs;
-        summary_.filterMs = pframe_.depth.filterMs;
-        summary_.blobMs = pframe_.depth.blobMs;
-        summary_.zones = pframe_.zones;
-        summary_.blobs = pframe_.depth.blobs;
+        if (depthRan) {
+            summary_.blobCount = static_cast<int>(pframe_.depth.blobs.size());
+            summary_.candidateCount = static_cast<int>(pframe_.candidates.size());
+            summary_.unclassifiedCount = static_cast<int>(pframe_.unclassified.size());
+            summary_.depthMs = pframe_.depth.totalMs;
+            summary_.projectMs = pframe_.depth.projectMs;
+            summary_.filterMs = pframe_.depth.filterMs;
+            summary_.blobMs = pframe_.depth.blobMs;
+            summary_.zones = pframe_.zones;
+            summary_.blobs = pframe_.depth.blobs;
+        }
+        if (cardsRan) {
+            summary_.cardsValid = true;
+            summary_.cardCount = static_cast<int>(cframe_.cards.size());
+            summary_.markersSeen = cframe_.markersSeen;
+            summary_.rejectedSize = cframe_.rejectedSize;
+            summary_.rejectedUnknown = cframe_.rejectedUnknown;
+            summary_.cardMs = cframe_.ms;
+            summary_.cardFullFrame = cframe_.fullFrame;
+            summary_.cornerMarkers = cframe_.cornerMarkers;
+        }
     }
-    objectCount_ = assigner_.Update(pframe_.candidates, pframe_.zones, f.deviceTimestampUs, objects_.data(),
-                                    static_cast<int>(objects_.size()));
+    objectCount_ = tracker_.Update(depthRan ? pframe_.candidates : kNoCands, depthRan,
+                                   cardsRan ? cframe_.cards : kNoCands, cardsRan,
+                                   depthRan ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
+                                   static_cast<int>(objects_.size()));
     // Debug log of every state transition (plan 3.9).
     if (log::Enabled(pmsdk::LogLevel::Debug)) {
         std::map<int, int> now;

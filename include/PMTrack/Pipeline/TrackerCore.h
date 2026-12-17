@@ -22,11 +22,12 @@
 #include "PMTrack/Calib/ReadabilityMap.h"
 #include "PMTrack/Catalog/Catalog.h"
 #include "PMTrack/Perception/DepthPerception.h"
-#include "PMTrack/Perception/TrackAssigner.h"
+#include "PMTrack/Perception/CardChannel.h"
 #include "PMTrack/Pipeline/FrameRing.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
 #include "PMTrack/Pipeline/StatsCollector.h"
 #include "PMTrack/Record/SessionRecorder.h"
+#include "PMTrack/Tracking/TrackManager.h"
 
 namespace pmt {
 
@@ -86,6 +87,12 @@ public:
         double projectMs = 0.0, filterMs = 0.0, blobMs = 0.0; ///< ... split by stage.
         std::vector<OcclusionZone> zones; ///< Arm/hand occlusion zones (table mm) for the tracker.
         std::vector<DepthBlob> blobs;     ///< All blobs, for diagnostics and tests.
+        // Card channel (M2-07), of the latest IR frame that went through it.
+        bool cardsValid = false;
+        int cardCount = 0, markersSeen = 0, rejectedSize = 0, rejectedUnknown = 0;
+        double cardMs = 0.0;
+        bool cardFullFrame = false;
+        std::vector<MarkerPose> cornerMarkers; ///< Reserved ids 46..49 (C6 health check input).
     };
     PerceptionSummary LastPerception() const;
 
@@ -109,7 +116,7 @@ private:
     void PerceptionLoop();
     void Process(const Frame& f);
     bool EnsurePerception(int32_t fw, int32_t fh);
-    void ProcessDepthPath(const Frame& f);
+    void ProcessRealPath(const Frame& f);
     void ProcessPlaceholder(const Frame& f);
     void PublishObjects(const Frame& f);
 
@@ -140,7 +147,9 @@ private:
     std::unique_ptr<DepthPerception> perc_;
     std::shared_ptr<const RigContext> percRig_;
     bool percFailedLogged_ = false;
-    TrackAssigner assigner_;
+    std::unique_ptr<CardChannel> cards_;
+    TrackManager tracker_;
+    CardFrame cframe_;
     std::map<int, int> trackStates_;
     PerceptionFrame pframe_;
     mutable std::mutex summaryMutex_;

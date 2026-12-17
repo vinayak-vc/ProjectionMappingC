@@ -25,7 +25,13 @@ public:
     /** @brief Allocates all slots for w x h frames. */
     FrameRing(int32_t w, int32_t h);
 
-    /** @brief Producer: a slot to fill, or null after Shutdown(). Never blocks. */
+    /**
+     * @brief Lossless mode (offline replay): BeginWrite() waits for a free slot instead of dropping
+     *        the oldest frame. Set before streaming starts.
+     */
+    void SetLossless(bool on) noexcept { lossless_ = on; }
+
+    /** @brief Producer: a slot to fill, or null after Shutdown(). Never blocks unless lossless. */
     Frame* BeginWrite();
     /** @brief Producer: publish the slot returned by BeginWrite(). */
     void CommitWrite(Frame* f);
@@ -57,9 +63,10 @@ private:
     std::array<int, kSlots> order_{}; ///< Ready slots, oldest first.
     int readyCount_ = 0;
     bool shutdown_ = false;
+    bool lossless_ = false;
     std::atomic<int64_t> dropped_{0};
     mutable std::mutex mutex_;
-    std::condition_variable cv_;
+    std::condition_variable cv_, slotCv_;
 };
 
 } // namespace pmt

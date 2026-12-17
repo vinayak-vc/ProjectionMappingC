@@ -362,11 +362,12 @@ TEST(PMTrackTracker, LiveDeviceNotImplementedYet) {
     ASSERT_NE(t, nullptr);
     EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_DEVICE);
     EXPECT_NE(std::strstr(pmt_get_last_error(), "live device not implemented (M2-01)"), nullptr);
-    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "session.pmrec");
+    // A replay path that is not a session folder fails with an I/O error naming the replay.
+    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "no_such_session_folder");
     pmt_tracker_destroy(t);
     t = pmt_tracker_create(&cfg);
     ASSERT_NE(t, nullptr);
-    EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_DEVICE);
+    EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_IO);
     EXPECT_NE(std::strstr(pmt_get_last_error(), "replay"), nullptr);
     pmt_tracker_destroy(t);
 }

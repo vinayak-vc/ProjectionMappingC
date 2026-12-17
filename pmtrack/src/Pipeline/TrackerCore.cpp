@@ -9,6 +9,9 @@
 #include <cstring>
 
 #include "PMTrack/Core/Log.h"
+#include <nlohmann/json.hpp>
+
+#include "PMTrack/Pipeline/ReplayFrameSource.h"
 #include "PMTrack/Pipeline/SyntheticFrameSource.h"
 
 namespace pmt {
@@ -137,26 +140,33 @@ Result TrackerCore::Start(pmt_status_t* status) {
         *status = PMT_ERROR_DEVICE;
         return Result::Fail("live device not implemented (M2-01)");
     }
-    if (spec.compare(0, 10, "synthetic:") != 0) {
-        *status = PMT_ERROR_DEVICE;
-        return Result::Fail(
-            "replay of recorded sessions is not implemented (only \"synthetic:\" is available)");
+    std::unique_ptr<IFrameSource> src;
+    if (spec.compare(0, 10, "synthetic:") == 0) {
+        SyntheticOptions opt;
+        Result r = SyntheticOptions::Parse(spec, &opt);
+        if (!r) {
+            *status = PMT_ERROR_INVALID_ARGUMENT;
+            return r;
+        }
+        src = std::make_unique<SyntheticFrameSource>(opt);
+    } else {
+        ReplayOptions opt;
+        Result r = ReplayOptions::Parse(spec, &opt);
+        if (!r) {
+            *status = PMT_ERROR_INVALID_ARGUMENT;
+            return Result::Fail("replay: " + r.message);
+        }
+        src = std::make_unique<ReplayFrameSource>(std::move(opt));
     }
-    SyntheticOptions opt;
-    Result r = SyntheticOptions::Parse(spec, &opt);
+    Result r = src->Open();
     if (!r) {
-        *status = PMT_ERROR_INVALID_ARGUMENT;
-        return r;
-    }
-    auto src = std::make_unique<SyntheticFrameSource>(opt);
-    r = src->Open();
-    if (!r) {
-        *status = PMT_ERROR_DEVICE;
-        return r;
+        *status = PMT_ERROR_IO;
+        return Result::Fail("replay: " + r.message);
     }
     // Size every buffer now; the threads never allocate per frame.
     const int32_t w = src->Width(), h = src->Height();
     ring_ = std::make_unique<FrameRing>(w, h);
+    ring_->SetLossless(src->Lossless());
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     for (DebugSet* d : {&debugPub_, &debugScratch_}) {
         d->depth.assign(n, 0);
@@ -167,6 +177,9 @@ Result TrackerCore::Start(pmt_status_t* status) {
         d->valid = d->hasDepth = d->hasIr = false;
     }
     stats_.Reset();
+    captured_.store(0);
+    processed_.store(0);
+    sourceEnded_.store(false);
     runFrames_ = 0;
     lastState_.fill(-1);
     source_ = std::move(src);
@@ -187,6 +200,7 @@ void TrackerCore::Stop() {
         source_->Close();
     if (ring_)
         ring_->Shutdown();
+    StopRecordingLocked();
     if (capture_.joinable())
         capture_.join();
     if (perception_.joinable())
@@ -211,9 +225,30 @@ void TrackerCore::CaptureLoop() {
             break;
         }
         stats_.OnFrameArrived(f->hasDepth, f->hasIr, SteadyNowUs());
+        {
+            std::shared_ptr<SessionRecorder> rec;
+            {
+                std::lock_guard<std::mutex> lock(recMutex_);
+                rec = recorder_;
+            }
+            if (rec)
+                rec->Submit(*f);
+        }
+        captured_.fetch_add(1, std::memory_order_acq_rel);
         ring_->CommitWrite(f);
         stats_.SetDropped(ring_->dropped());
     }
+    sourceEnded_.store(true, std::memory_order_release);
+    CheckFinished();
+}
+
+// Device state 2 = the source ended (end of a replay) and every captured frame was processed.
+void TrackerCore::CheckFinished() {
+    if (!sourceEnded_.load(std::memory_order_acquire) || !running_.load())
+        return;
+    if (processed_.load(std::memory_order_acquire) + ring_->dropped() >=
+        captured_.load(std::memory_order_acquire))
+        stats_.SetDeviceState(2);
 }
 
 void TrackerCore::PerceptionLoop() {
@@ -226,6 +261,8 @@ void TrackerCore::PerceptionLoop() {
         stats_.OnProcessed(perceptionMs, latencyMs, publishSeq_, f->deviceTimestampUs,
                            static_cast<int32_t>(objects_.size()));
         ring_->ReleaseRead(f);
+        processed_.fetch_add(1, std::memory_order_acq_rel);
+        CheckFinished();
     }
 }
 
@@ -298,6 +335,80 @@ void TrackerCore::Process(const Frame& f) {
     }
     snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(),
                        static_cast<int32_t>(objects_.size()));
+    if (observer_)
+        observer_(publishSeq_, f.deviceTimestampUs, objects_.data(),
+                  static_cast<int32_t>(objects_.size()));
+}
+
+Result TrackerCore::StartRecording(const std::string& dir, pmt_status_t* status) {
+    std::lock_guard<std::mutex> lock(lifecycleMutex_);
+    if (!running_.load() || !source_) {
+        *status = PMT_ERROR_DEVICE;
+        return Result::Fail("recording needs a started tracker");
+    }
+    {
+        std::lock_guard<std::mutex> l2(recMutex_);
+        if (recorder_ && recorder_->active()) {
+            *status = PMT_ERROR_INVALID_ARGUMENT;
+            return Result::Fail("a recording is already active");
+        }
+    }
+    // Factory-style calibration dump from the rig profile (replay can rebuild lenses from it).
+    nlohmann::json cal = nlohmann::json::object();
+    if (auto rig = this->rig()) {
+        cal["image_size"] = {source_->Width(), source_->Height()};
+        cal["translation_unit"] = "mm";
+        nlohmann::json sockets = nlohmann::json::object();
+        for (const CameraRig& c : rig->profile.cameras) {
+            nlohmann::json d = nlohmann::json::array();
+            for (int i = 0; i < 14; ++i)
+                d.push_back(c.lens.coeff(i));
+            sockets[c.name] = {{"sensor", c.sensor},
+                               {"camera_matrix",
+                                {{c.lens.fx(), 0.0, c.lens.cx()},
+                                 {0.0, c.lens.fy(), c.lens.cy()},
+                                 {0.0, 0.0, 1.0}}},
+                               {"distortion_coeffs", d}};
+        }
+        cal["sockets"] = sockets;
+        cal["note"] = "written by PMTrack from the rig profile " + rig->profile.rigId;
+    }
+    auto rec = std::make_shared<SessionRecorder>();
+    Result r = rec->Start(dir, source_->Width(), source_->Height(), cal.dump());
+    if (!r) {
+        *status = PMT_ERROR_IO;
+        return r;
+    }
+    {
+        std::lock_guard<std::mutex> l2(recMutex_);
+        recorder_ = std::move(rec);
+    }
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("recording started: " + dir);
+    return Result::Ok();
+}
+
+Result TrackerCore::StopRecording(pmt_status_t* status) {
+    std::lock_guard<std::mutex> lock(lifecycleMutex_);
+    Result r = StopRecordingLocked();
+    if (!r)
+        *status = PMT_ERROR_IO;
+    return r;
+}
+
+Result TrackerCore::StopRecordingLocked() {
+    std::shared_ptr<SessionRecorder> rec;
+    {
+        std::lock_guard<std::mutex> lock(recMutex_);
+        rec = std::move(recorder_);
+    }
+    if (!rec)
+        return Result::Ok();
+    Result r = rec->Stop(); // drains the queue; the capture thread may still hold a shared_ptr copy
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("recording stopped: " + std::to_string(rec->framesWritten()) + " frames, " +
+                  std::to_string(rec->queueDrops()) + " dropped");
+    return r;
 }
 
 StatsReport TrackerCore::Stats() const {

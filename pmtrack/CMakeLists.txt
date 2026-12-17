@@ -22,6 +22,7 @@ add_library(pmtrack_core STATIC
     src/Core/Log.cpp
     src/Perception/ArmFilter.cpp
     src/Perception/BookFit.cpp
+    src/Perception/CardChannel.cpp
     src/Perception/DepthChannel.cpp
     src/Perception/DepthPerception.cpp
     src/Perception/TrackAssigner.cpp
@@ -79,6 +80,7 @@ if(PMSDK_BUILD_TESTS)
         tests/PerceptionTests.cpp
         tests/PipelineTests.cpp
         tests/SessionTests.cpp
+        tests/CardChannelTests.cpp
         tests/HarnessTests.cpp
         tests/synthetic/IrRenderer.cpp
         tests/synthetic/Scenario.cpp)

@@ -60,6 +60,13 @@ if(PMSDK_OAKCAM_BUILD)
     add_subdirectory(oakcam)
 endif()
 
+# PMTrackSDK — tabletop perception module for PMArtGen (D-060). OFF by default; the skeleton has no
+# DepthAI/OpenCV dependency. Placed after enable_testing() so gtest_discover_tests registers cleanly.
+option(PMTRACK_BUILD "Build the PMTrack tabletop perception module" OFF)
+if(PMTRACK_BUILD)
+    add_subdirectory(pmtrack)
+endif()
+
 find_package(Python COMPONENTS Interpreter REQUIRED)
 add_custom_target(package_sdk
     COMMAND ${Python_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/package_release.py

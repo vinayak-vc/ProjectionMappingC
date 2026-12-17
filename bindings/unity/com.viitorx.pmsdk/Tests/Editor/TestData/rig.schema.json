@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/vinayak-vc/PMArtGen/schemas/rig.schema.json",
+  "title": "PMArtGen rig calibration profile (pmartgen.rig/1)",
+  "description": "Camera + projector calibration in the table frame (plan §2, §3.4, §5). Units: mm, pixels. Convention: T_a_b is a 4x4 row-major rigid transform mapping points FROM frame a INTO frame b (p_b = T_a_b * p_a). Camera/projector frames follow OpenCV (+X right, +Y down, +Z forward). Table frame: origin at play-surface centre, +X towards the 'A' end, +Y across, +Z up.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "rigId", "createdUtc", "table", "cameras", "projectors", "playArea"],
+  "$defs": {
+    "mat4": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}},
+    "mat3": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+    "size": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}},
+    "camera": {"type": "object", "additionalProperties": false, "required": ["size", "K", "dist", "model"],
+      "properties": {
+        "sensor": {"type": "string"},
+        "size": {"$ref": "#/$defs/size"},
+        "K": {"$ref": "#/$defs/mat3"},
+        "model": {"enum": ["opencv-rational-14", "opencv-5", "pinhole"]},
+        "dist": {"type": "array", "items": {"type": "number"}, "maxItems": 14},
+        "T_cam_table": {"$ref": "#/$defs/mat4"}}}
+  },
+  "properties": {
+    "schema": {"const": "pmartgen.rig/1"},
+    "rigId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "createdUtc": {"type": "string"},
+    "synthetic": {"type": "boolean", "default": false, "description": "True for generated profiles (no real calibration)."},
+    "notes": {"type": "string"},
+    "sdkVersion": {"type": "string"},
+    "table": {"type": "object", "additionalProperties": false, "required": ["playSurfaceMm"],
+      "properties": {"playSurfaceMm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}},
+                     "planeInCam": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+                     "cornerMarkersMm": {"type": "array", "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}}}},
+    "cameras": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/camera"}},
+    "projectors": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "size", "K", "dist", "T_proj_table"],
+      "properties": {"id": {"type": "string"}, "model": {"type": "string"},
+                     "size": {"$ref": "#/$defs/size"}, "K": {"$ref": "#/$defs/mat3"},
+                     "dist": {"type": "array", "items": {"type": "number"}, "maxItems": 5},
+                     "T_proj_table": {"$ref": "#/$defs/mat4"},
+                     "reprojRmsPx": {"type": ["number", "null"]},
+                     "validation": {"type": ["object", "null"]}}}},
+    "playArea": {"type": "array", "minItems": 3, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}},
+    "readability": {"type": "object", "additionalProperties": false,
+      "properties": {"cellMm": {"type": "number"}, "pxNeeded": {"type": "number"}, "grid": {"type": ["string", "null"]}}},
+    "health": {"type": "object"}
+  }
+}

@@ -960,3 +960,15 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] M2-01: live OAK device source (start still returns PMT_ERROR_DEVICE "live device not implemented (M2-01)")
 - [ ] Calibrate the readability map with measured S1 data (plan C5); real perception replaces the placeholder in `TrackerCore::Process`
 - [ ] C# binding: add the new functions (stats_ex, copy_debug_image, reload_rig, log_*)
+
+## PMTrack replay and depth perception (M2-03..M2-06; 2026-12-18, D-063..D-065; branch feat/pmtrack-perception)
+
+- [x] M2-03: `SessionReader`/`SessionWriter` (format v1), `ReplayFrameSource` (timed / fast lossless / loop), `SessionRecorder`, `pmt_record_start/stop`, `deviceState` 2 = replay finished; tests: bit-exact read of a Python-written session, round trip, recorded synthetic session replays identically, deterministic replay
+- [x] M2-04: `DepthChannel` (ray LUT, 4 mm height map, 3-frame median, hole fill, threshold, morphology, components, oriented rectangle, sample-based pose); 4.3 ms per 1280x800 frame
+- [x] M2-05: `ClassifyArms` + `OcclusionZone`, exposed through `TrackerCore::LastPerception()`; OCCLUDED hold in the placeholder tracker
+- [x] M2-06: `BookFitter` (+ catalogue size/height ranges), `IObjectFitter` extension point, `DepthPerception`, `TrackAssigner` placeholder; real depth path wired into `TrackerCore` when a rig matches the frame size
+- [x] `pmtrack_replay` tool (+ optional `pmtrack_replay_smoke` ctest) and a synthetic depth renderer for tests (`tests/SyntheticDepth.h`)
+- [ ] First real table recording: check the rectified-intrinsics approximation (D-065.1) and the plane (C1)
+- [ ] M2-07 fusion tracker (replaces `TrackAssigner`), mold fitter (M4), glyph channel
+- [ ] C# binding: `pmt_record_start/stop`, `deviceState == 2`
+

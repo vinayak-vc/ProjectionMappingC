@@ -1013,3 +1013,55 @@ independent DLL with no link to `pmsdk` and no OpenCV/DepthAI yet.
    keys are tolerated (forward compatibility). The primary camera is CAM_B (glyph/depth camera), else CAM_A.
 **Consequences:** the C# binding must add the new functions in the same release; the readability map is computed from the
 camera model and must be re-calibrated with the measured S1 data later (plan C5).
+
+## D-063 2026-12-18 - PMTrack links OpenCV (core, imgproc) and zlib into pmtrack_core
+
+**Context:** the depth channel needs morphology, connected components, convex hull / minimum-area rectangle and a distance
+transform on a ~560x275 grid every frame; session payloads are zlib streams. D-061 kept OpenCV out of the core only
+because the lens model (~100 lines) did not justify it.
+**Decision:** `pmtrack_core` links `opencv_core` + `opencv_imgproc` (vcpkg `opencv4`, already a dependency of pmsdk, static)
+and `ZLIB::ZLIB` (pulled in transitively by opencv4, no `vcpkg.json` change). `pmt::Lens` stays our own header-only code (D-061)
+and is used for all projection; OpenCV is used on the grid only. Public headers do not include OpenCV (pimpl in
+`DepthChannel`). The optional `pmtrack_replay` tool additionally links `opencv_imgcodecs` for PNG dumps. No DepthAI.
+**Consequences:** `PMTrackSDK` grows by the static OpenCV parts it uses; the OpenCV version is the SDK's vcpkg baseline.
+The mold matcher (M4: NCC + ICP) can use the same dependency.
+
+## D-064 2026-12-18 - Session replay and recording semantics
+
+**Context:** cards M2-03 (replay/recorder). The lab recorder (PMArtGen `tools/m0_session.py`, format v1) is the reference.
+**Decision:**
+1. The reader is the format spec, not a Python port: CSV rows past the end of the `.bin` or truncated are dropped, a CRC
+   mismatch is reported (never aborts), unknown index keys are ignored, `raw_len` must equal the stream's frame size.
+2. `replayPath` = session folder (optionally `?fast,speed=N,loop`); `synthetic:` is unchanged. Depth is the master stream;
+   IR (`mono`) is attached by equal `seq`; colour is ignored by the tracker. `Frame::seq` is the 1-based emission counter,
+   `deviceTimestampUs` is relative to the first emitted frame.
+3. **Fast replay is lossless and deterministic:** the ring blocks the producer (`IFrameSource::Lossless()`); timed
+   replay keeps the live drop-oldest behaviour. `pmt_stats_t::deviceState` gains the value 2 = "source ended and all
+   frames processed" (additive; no layout change).
+4. `pmt_record_start/stop` record what the pipeline sees (depth + IR, streams `depth` and `mono`, zlib level 1) on a worker
+   thread; a full queue (24 slots) drops frames from the recording only. Recorded sessions replay and verify with the
+   lab tools. Colour is not recorded by PMTrack (it does not receive colour yet).
+**Consequences:** `pmt_record_*` and `deviceState == 2` must be mirrored in the C# binding. Sessions recorded by PMTrack
+carry only the rig profile's intrinsics in `calibration` (no factory `raw_eeprom`).
+
+## D-065 2026-12-18 - Depth path geometry approximation, pose estimator, placeholder tracker
+
+**Context:** the OAK depth stream is in the rectified, undistorted CAM_B geometry and its rectified intrinsics are not
+recorded (session format 7, open point); the rig profile holds CAM_B's raw intrinsics, distortion and `T_cam_table`.
+**Decision:**
+1. **Approximation:** pixel rays use the CAM_B lens model including distortion (`pmt::Lens::Undistort`). The error is largest
+   at the image corners; it is covered by the empty-table flatness test (synthetic) and must be re-checked on the first
+   real table recording. Fix path (later): derive the rectified intrinsics with `cv::stereoRectify` from the calibration, or
+   rectify in PMTrack. Depth is treated as optical-axis distance.
+2. **Pose estimator:** cell-mean height maps only decide *which* pixels belong to a blob. x, y, theta and the footprint size
+   come from footprint-weighted moments of the individual top-surface depth samples (pixel footprint from the ray LUT
+   Jacobian), excluding steep-step pixels. Reason: with 2-4 samples per 4 mm cell and an occlusion shadow beside every
+   object, thresholded cell masks were biased 2-5 mm; the sample moments give <= 2 mm / 1 deg near the camera axis
+   (<= 2.5 deg at the far table corners, noisy sparse samples). Side lengths read about 3-5 mm small; the book size check
+   has an 8 mm tolerance.
+3. **Arm rules** exactly as plan 3.5 step 4; arms never become objects and become convex-hull occlusion zones.
+4. **Placeholder tracker:** `TrackAssigner` gives the snapshot stable ids and the lifecycle states until the real tracker
+   (M2-07). It is deliberately simple and is replaced, not extended. `IObjectFitter` is the extension point for molds.
+**Consequences:** absolute accuracy on the real rig also depends on the table calibration (C1) and the item above; the
+synthetic accuracy figures only bound the algorithm.
+

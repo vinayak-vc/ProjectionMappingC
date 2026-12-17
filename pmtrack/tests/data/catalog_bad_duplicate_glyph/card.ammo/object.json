@@ -1,0 +1,64 @@
+{
+  "schema": "pmartgen.object/1",
+  "typeId": "card.ammo",
+  "class": "card",
+  "displayName": "Ammo (C)",
+  "status": "draft",
+  "sizeMm": [
+    100,
+    100
+  ],
+  "heightMm": 0.5,
+  "glyph": {
+    "dictionary": "aruco-4x4-50",
+    "glyphSizeMm": 80,
+    "ids": {
+      "30": {
+        "team": -1,
+        "instance": 0
+      },
+      "31": {
+        "team": -1,
+        "instance": 1
+      },
+      "32": {
+        "team": -1,
+        "instance": 2
+      },
+      "33": {
+        "team": -1,
+        "instance": 3
+      },
+      "34": {
+        "team": -1,
+        "instance": 4
+      },
+      "25": {
+        "team": -1,
+        "instance": 9
+      }
+    }
+  },
+  "outline": [
+    [
+      -50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      50.0
+    ],
+    [
+      -50.0,
+      50.0
+    ]
+  ],
+  "model": null,
+  "symmetry": "none",
+  "canonicalX": "glyph up = +Y; +X to the right of the glyph",
+  "notes": "Provisional (D-21). 100 mm tile, 80 mm glyph + quiet zone. Liquid: fire ring. Game: ships rearm."
+}

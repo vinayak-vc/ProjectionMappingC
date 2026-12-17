@@ -1,5 +1,35 @@
 # AI Agent Handoff Document
 
+## PMTrack card channel, fusion tracker, synthetic harness (2026-12-18, D-066..D-068, cards M2-07 / M2-09 / M2-14; branch feat/pmtrack-tracking)
+
+Built on feat/pmtrack-perception (3555385). New: `CardChannel` (ArUco 4x4_50 on the IR/mono frame, sub-pixel edge-fit pose on the
+table plane, +-15 % size check, catalogue mapping, corner markers 46..49 returned separately, full frame every 2nd frame + ROI,
+height-aware plane for cards on books), `TrackManager` + `OneEuro` (association 60 mm / 30 deg, One-Euro, full state machine with
+OCCLUDED / LIFTED / REMOVED; REPLACES `TrackAssigner`, which is deleted), `TrackerCore::ProcessRealPath` (depth + cards per frame,
+IR-only / depth-only frames ok, `PerceptionSummary` has card stats + `cornerMarkers`), and the synthetic harness
+`pmtrack/tests/synthetic/` (IR renderer through the real CAM_B lens, `Scenario` builder, `WriteSession`; `SyntheticDepth.h` moved
+there). OpenCV `objdetect` (ArUco, OpenCV 4.12 in the vcpkg build: available) is linked into `pmtrack_core`. ABI unchanged.
+Tests: 47 new gtest cases (pmtrack 154 incl. 1 disabled manual helper), full ctest 356 + 1 disabled, all 310 earlier tests unchanged and passing; the
+stateful/scenario/end-to-end groups also run with `--repeat until-fail:20`.
+Key numbers (synthetic, sim rig, depth noise 1 mm, IR noise 2 + blur 0.6 px): card pose centre 0.04 mm / 0.09 deg, mid 0.08 mm /
+0.15 deg, edge (3.4-4.1 mm/px) 0.29 mm / 0.36 deg; card time 4.4 ms full frame / 2.0 ms ROI frame (6 cards; 13 ms with strong
+projected content in IR); PLACED 300 ms after first sight; settled jitter card 0.002 mm, far-corner book 0.15 mm; slide lag 0.08
+frames; far-corner book angle 0.86 deg filtered (3.9 deg raw worst), its position bias 1.3 mm is the depth estimator's.
+These bound the algorithm only (same lens model renders and inverts; no calibration error, no real optics/lighting).
+Gotchas: (1) the detector's own corners are biased ~1 deg on the lens-curved glyph edges; the edge-fit in `CardChannel` fixes it
+(D-066), keep `edgeRefine` on. (2) Depth candidates are numbered before card candidates within one frame (track ids). (3) The
+card timing test asserts on the best frame so it survives a parallel ctest run.
+Modified/new: `include/PMTrack/{Perception/CardChannel.h,Tracking/*,Pipeline/TrackerCore.h}`, `pmtrack/src/{Perception/CardChannel.cpp,
+Tracking/TrackManager.cpp,Pipeline/TrackerCore.cpp}`, removed `Perception/TrackAssigner.{h,cpp}`, `pmtrack/CMakeLists.txt`,
+`pmtrack/tests/{CardChannelTests,TrackingTests,HarnessTests}.cpp`, `pmtrack/tests/synthetic/*`, docs (architecture, decisions
+D-066..D-068, tasks, this file).
+Open points: (1) real IR (blur, flood pattern, glyph print quality) will need `CardConfig` retuning (`threshConstant`,
+`refineRelWin`); (2) tracker thresholds (3 mm / 3 deg exit from PLACED, deadbands) assume sim noise; (3) corner markers are
+exposed but no health check consumes them; (4) card tracks need a catalogue (`cataloguePath`), without one only books are
+tracked; (5) a Placed far-corner book could flicker to MOVING on real depth noise (angle exit 3 deg).
+Next recommended: M2-01 device source and the first real S2 recording through `pmtrack_replay` to retune (1), (2); then the C6
+health check and the M4 mold fitter; OSC output.
+
 ## PMTrack replay and depth perception (2026-12-18, D-063..D-065, cards M2-03 / M2-04 / M2-05 / M2-06; branch feat/pmtrack-perception)
 
 Built on feat/pmtrack-core (35e5962). New: session format v1 reader/writer + `ReplayFrameSource` (`replayPath` = session folder,

@@ -969,6 +969,16 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [x] M2-06: `BookFitter` (+ catalogue size/height ranges), `IObjectFitter` extension point, `DepthPerception`, `TrackAssigner` placeholder; real depth path wired into `TrackerCore` when a rig matches the frame size
 - [x] `pmtrack_replay` tool (+ optional `pmtrack_replay_smoke` ctest) and a synthetic depth renderer for tests (`tests/SyntheticDepth.h`)
 - [ ] First real table recording: check the rectified-intrinsics approximation (D-065.1) and the plane (C1)
-- [ ] M2-07 fusion tracker (replaces `TrackAssigner`), mold fitter (M4), glyph channel
+- [x] M2-07 fusion tracker, glyph channel: done on feat/pmtrack-tracking, see below; mold fitter (M4) still open
 - [ ] C# binding: `pmt_record_start/stop`, `deviceState == 2`
 
+## PMTrack card channel, tracking, synthetic harness (M2-07, M2-09, M2-14; 2026-12-18, D-066..D-068; branch feat/pmtrack-tracking)
+
+- [x] M2-14: synthetic harness `pmtrack/tests/synthetic` (`IrRenderer` through the real CAM_B lens, `Scenario` builder with motion/visibility/occluding arms/cards on books, `WriteSession`), self-tests `HarnessTests`; `SyntheticDepth.h` moved there
+- [x] M2-07: `CardChannel` (ArUco 4x4_50 + sub-pixel edge-fit pose on the table plane, size check +-15 %, catalogue mapping, corner markers 46..49 separate, full frame every 2nd frame + ROI, support height from the depth height map); 4.4 ms full / 2.0 ms ROI frame; centre 0.04 mm / 0.09 deg, mid 0.08 mm / 0.15 deg, edge 0.29 mm / 0.36 deg (synthetic)
+- [x] M2-09: `TrackManager` + `OneEuro` (replace `TrackAssigner`, removed), full state machine incl. OCCLUDED / LIFTED / REMOVED, unit test for every transition + 6 scenario tests + 3 end-to-end replay tests through `TrackerCore`
+- [x] `TrackerCore::ProcessRealPath`: depth and cards per frame, IR-only / depth-only frames supported; `PerceptionSummary` card fields + `cornerMarkers`
+- [ ] First real S2 recording: retune card `threshConstant` / refinement window and tracker thresholds for real blur and depth noise (D-066/D-067 consequences)
+- [ ] C6 health check: consume `cornerMarkers` (ids 46..49) against the rig profile
+- [ ] Mold fitter (M4) as an `IObjectFitter` + harness `Kind::Mold`
+- [ ] C# binding: nothing new in the C ABI (struct layouts unchanged); states LIFTED/REMOVED now occur in snapshots

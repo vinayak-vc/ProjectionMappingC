@@ -1065,3 +1065,79 @@ recorded (session format 7, open point); the rig profile holds CAM_B's raw intri
 **Consequences:** absolute accuracy on the real rig also depends on the table calibration (C1) and the item above; the
 synthetic accuracy figures only bound the algorithm.
 
+
+## D-066 2026-12-18 - Card channel: ArUco detection, edge-fit pose, height-aware plane (M2-07)
+
+**Context:** plan 3.5 asks for `aruco::ArucoDetector` with sub-pixel corners, undistorting the 4 corners only, a +-15 % size
+check and catalogue mapping, <= 6 ms per frame, settled pose <= 1 mm / 0.5 deg. The synthetic harness (D-068) showed that the
+detector's own corners are not good enough on this lens: the rational-14 distortion of CAM_B curves the glyph edges (about
+3 mm/px at mid range), and `CORNER_REFINE_SUBPIX` is also very sensitive to its window (corner errors 0.3-1 px, i.e. up to
+1.3 deg and 1.8 mm, systematic per position, not noise).
+**Decision:**
+1. **Detector:** OpenCV objdetect (already in the vcpkg opencv4 build, 4.12; `opencv_objdetect` added to `pmtrack_core`),
+   dictionary taken from the catalogue (`aruco-4x4-50`, D-21 provisional; all glyph types must agree), `CORNER_REFINE_SUBPIX`,
+   adaptive-threshold constant 12 (default 7 produced speckle contours on a cluttered image: 13 ms instead of 4 ms),
+   perimeter limits in pixels (48..640, converted to OpenCV rates per image/ROI size).
+2. **Pose from the edges, not the corners:** the detector corners only seed ~8 sub-pixel edge points per glyph side (half-level
+   crossing of the border/quiet-zone step along the side normal); each point is undistorted individually (`PixelToTable`, no
+   image remap; the edge points are still only a few dozen per card), lines are fitted ON the table plane (robust TLS, one
+   outlier pass) and intersected. Straight table edges stay straight there, which removes the lens-curvature bias. Falls back
+   to the detector corners if a fit fails. theta = least-squares rotation of the nominal square onto the 4 corners.
+   This deviates from the literal "undistort the 4 corners only" of the plan; the cost is ~1 ms per 6 cards and it is the
+   difference between 1.2 deg and 0.1 deg at mid range (`PMTrackCards.EdgeFitBeatsDetectorCorners`).
+3. **Plane height:** the type's `heightMm` (0.5 mm); if the depth channel's height map under the card is >= 8 mm (a book) the pose
+   is solved again on that plane (+0.5). Without it a card on a 30 mm book is off by 7 mm at 290 mm from the camera axis.
+4. **Checks and mapping:** side length within +-15 % of `glyphSizeMm` (80 mm default), sides within 1.3x of each other, unknown
+   ids counted and dropped, ids 46..49 never objects (returned separately), duplicates of one id in a frame keep the first.
+5. **Schedule:** full frame every 2nd frame, other frames detect only in ROIs (bounding box grown by 20 px + 0.75 x size) around
+   markers seen in the last 8 frames; a new card is therefore found at most one frame late.
+**Measured (synthetic IR of the sim rig, noise 2, blur 0.6 px, 1 sample/position over the whole table):** centre (2.3-2.7 mm/px)
+max 0.04 mm / 0.09 deg; mid (2.9-3.1 mm/px) 0.08 mm / 0.15 deg; edge (3.4-4.1 mm/px, 3-4 px glyph cells) 0.29 mm / 0.36 deg.
+Time per 1280x800 frame, 6 cards: 4.4 ms full frame, 2.0 ms ROI frame; with strong projected content leaking into IR: 13 ms full
+frame (known cost, treat it as a stress case). **These bound the algorithm only:** the renderer and the pose maths use the same
+lens model, so calibration error (C1/C2) and real print/blur/lighting are not included.
+**Consequences:** the real lens/blur may need `threshConstant`, `refineRelWin` and the window range retuned on the first S2
+recordings; `CardConfig` exposes them. The corner markers 46..49 are available for the C6 drift check but nothing consumes them yet.
+
+## D-067 2026-12-18 - TrackManager: association, One-Euro tuning, state machine (M2-09)
+
+**Context:** replaces the placeholder `TrackAssigner` (D-065.4). Plan 3.5: nearest+type association with 60 mm / 30 deg gates,
+One-Euro on x, y, unwrapped theta, states Appearing..Removed, Placed = variance < 1 mm / 0.5 deg over 300 ms, Occluded grace
+1.5 s, settled jitter <= 0.3 mm with <= 1 frame lag.
+**Decision:**
+1. **Association** per class/type (cards also by instance), against the pose predicted from the filtered velocity, greedy by
+   distance; books fold theta modulo 180. Channels are judged independently (depth-only or IR-only frames never make the other
+   channel's tracks "missing"). Ids are never reused.
+2. **One-Euro** (min cutoff 1 Hz, beta 0.1, derivative cutoff 3 Hz) with two additions: the derivative is taken against the
+   previous RAW sample (unbiased velocity for vx/vy), and a speed DEADBAND (25 mm/s, 15 deg/s): the derivative of a noisy signal
+   is never 0 and without the deadband it opened the cutoff (jitter 0.22 mm instead of 0.15 mm for 0.5 mm noise).
+3. **PLACED is a resting mode:** a slow low-pass (cutoff x 0.3, no speed term) on the median of the last 3 raw poses; leaving it
+   needs that median to move by 3 mm / 3 deg. Reason: with the plain filter one 3.9 deg outlier of a far-corner book (raw rms
+   1.3 deg) opened the filter and moved the output 1.5 deg. On entering PLACED the filters restart at the mean of the
+   300 ms window. Result: far-corner book angle error <= 0.9 deg filtered (raw worst 3.9 deg), position bias 1.3 mm (the depth
+   estimator's, not filterable).
+4. **States** as in plan 3.5 (details in architecture.md): stillness is counted from the first sighting, so a card put down at rest
+   is PLACED 300 ms after it appeared; MOVING/SETTLING decided by pose change within 100 ms; OCCLUDED immediately when a zone
+   covers the lost pose (the zone explains the miss), otherwise LIFTED after 3 uncovered missing frames (tolerates detector
+   dropouts and the 1-2 frame delay between the IR card loss and the depth arm blob); LIFTED is held 300 ms, then REMOVED is
+   reported in one snapshot and the track is deleted. A track lost before it left APPEARING is dropped silently.
+   Return from OCCLUDED/LIFTED keeps the id: PLACED if the pose is within 3 mm / 2 deg, else SETTLING.
+5. A card on a book is deliberately not fused with the book: two classes, two tracks (the card's pose is corrected for the book
+   height in the card channel, D-066.3).
+**Measured (synthetic harness, 30 fps):** card PLACED 300 ms after first sight; settled card jitter 0.002 mm, pose error 0.01 mm /
+0.01 deg; slide at 600 mm/s: steady-state lag 0.08 frames, vx 600 +- 1 mm/s; far-corner book jitter 0.15 mm; fusion 0.01 ms.
+**Consequences:** the filter tuning assumes the sim noise (depth 1 mm); real depth noise is larger and the thresholds
+(3 mm / 3 deg exit, deadbands) should be revisited with the first real S2 recordings. Replaces `TrackAssigner` in `TrackerCore`.
+
+## D-068 2026-12-18 - Synthetic harness (M2-14): IR renderer, scenarios, what it does not cover
+
+**Decision:** tests/synthetic holds the shared test tooling: `DepthRenderer` (moved from tests/SyntheticDepth.h), `IrRenderer`
+(through `TableFrame`/`Lens`: per-pixel ray LUT, 4x4 area sub-sampling with the local LUT Jacobian, exact card-plane / box-slab
+intersections so arms occlude cards and cards rest on books, vignette, optional additive "projected content" pattern, Gaussian
+blur and sensor noise), `Scenario` (keyframed objects, visibility, ground truth with card support height, `RenderFrame`,
+`WriteSession` for `ReplayFrameSource`). Glyph patterns come from OpenCV (`generateImageMarker`); detection in the tests is
+the production code, but `HarnessTests` also checks the renderer against OpenCV's own detector (corners within 0.4 px of the
+lens projection, 1.0 px at the far edge). Tests run in normal CI (ctest, ~20 s of scenario time with -j8).
+**Not covered:** calibration error (the same lens model renders and inverts), rolling-shutter/motion blur, real IR flood
+pattern and reflections, real depth noise structure (Gaussian + random dropouts only), printed-tile quiet-zone variation.
+Molds (M4) plug in by adding a `Kind` and a depth box/height-map primitive.

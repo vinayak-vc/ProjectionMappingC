@@ -1,0 +1,50 @@
+{
+  "schema": "pmartgen.object/1",
+  "typeId": "mold.island01",
+  "class": "mold",
+  "displayName": "Island mold (placeholder)",
+  "status": "draft",
+  "sizeMm": [
+    200,
+    140
+  ],
+  "heightMm": 40,
+  "outline": [
+    [
+      -100,
+      -55
+    ],
+    [
+      -40,
+      -70
+    ],
+    [
+      60,
+      -60
+    ],
+    [
+      100,
+      -10
+    ],
+    [
+      80,
+      50
+    ],
+    [
+      10,
+      70
+    ],
+    [
+      -70,
+      60
+    ],
+    [
+      -100,
+      10
+    ]
+  ],
+  "model": null,
+  "symmetry": "none",
+  "canonicalX": "towards the lighthouse end",
+  "notes": "Placeholder until M4-01 delivers the STL. Low relief, flat base, asymmetric. Liquid: waves."
+}

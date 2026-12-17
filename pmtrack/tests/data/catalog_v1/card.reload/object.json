@@ -1,0 +1,48 @@
+{
+  "schema": "pmartgen.object/1",
+  "typeId": "card.reload",
+  "class": "card",
+  "displayName": "Reload (team card)",
+  "status": "draft",
+  "sizeMm": [
+    100,
+    100
+  ],
+  "heightMm": 0.5,
+  "glyph": {
+    "dictionary": "aruco-4x4-50",
+    "glyphSizeMm": 80,
+    "ids": {
+      "37": {
+        "team": 0,
+        "instance": 0
+      },
+      "38": {
+        "team": 1,
+        "instance": 0
+      }
+    }
+  },
+  "outline": [
+    [
+      -50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      50.0
+    ],
+    [
+      -50.0,
+      50.0
+    ]
+  ],
+  "model": null,
+  "symmetry": "none",
+  "canonicalX": "glyph up = +Y; +X to the right of the glyph",
+  "notes": "Provisional (D-21). 100 mm tile, 80 mm glyph + quiet zone. Game: placed next to an own ship reloads it."
+}

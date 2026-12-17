@@ -80,6 +80,7 @@ typedef struct {
  *
  * Layout (size 40, alignment 8): seq@0, deviceTimestampUs@8, perceptionMs@16, latencyMs@20,
  * depthFps@24, irFps@28, droppedFrames@32, deviceState@36. No padding.
+ * deviceState: 0 = not started/stopped, 1 = running.
  */
 typedef struct {
     int64_t seq;                        /**< Snapshot sequence number. */
@@ -90,6 +91,34 @@ typedef struct {
     int32_t droppedFrames;              /**< Frames dropped by the ring buffer. */
     int32_t deviceState;                /**< Device state code (0 = not started). */
 } pmt_stats_t;
+
+/** @brief Selector for @ref pmt_tracker_copy_debug_image. All images are 8-bit grayscale, row-major. */
+typedef enum {
+    PMT_IMAGE_DEPTH = 0,  /**< Depth, normalised to 0..255 (near = dark). */
+    PMT_IMAGE_IR = 1,     /**< Infrared (mono) image. */
+    PMT_IMAGE_COLOUR = 2, /**< Colour/diagnostic view (not available from the synthetic source). */
+    PMT_IMAGE_HEIGHT = 3  /**< Height above the table plane, 4 grey levels per mm (saturates at 63 mm). */
+} pmt_image_t;
+
+/**
+ * @brief Extended statistics (percentiles over a sliding window of the last 256 frames).
+ *
+ * Layout (size 64, alignment 8): base@0 (pmt_stats_t, 40 bytes), perceptionP50Ms@40, perceptionP95Ms@44,
+ * latencyP50Ms@48, latencyP95Ms@52, objectCount@56, reserved@60.
+ * base.perceptionMs and base.latencyMs are the p50 values.
+ */
+typedef struct {
+    pmt_stats_t base;          /**< Same content as @ref pmt_tracker_get_stats. */
+    float perceptionP50Ms;     /**< Perception time per frame, median (ms). */
+    float perceptionP95Ms;     /**< Perception time per frame, 95th percentile (ms). */
+    float latencyP50Ms;        /**< Device timestamp to snapshot, median (ms). */
+    float latencyP95Ms;        /**< Device timestamp to snapshot, 95th percentile (ms). */
+    int32_t objectCount;       /**< Objects in the latest snapshot. */
+    int32_t reserved;          /**< Always 0. */
+} pmt_stats_ex_t;
+
+/** @brief Log callback: level is a PMSDK LogLevel value (1 debug, 2 info, 3 warn, 4 error). */
+typedef void (*pmt_log_callback_t)(int32_t level, const char* message, void* userData);
 
 /**
  * @brief Tracker configuration. All strings are UTF-8, NUL-terminated inside their fixed arrays

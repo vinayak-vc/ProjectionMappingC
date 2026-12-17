@@ -83,13 +83,13 @@ TEST(PMTrackCreate, DefaultConfigSucceedsAndDestroyIsClean) {
 
 TEST(PMTrackDestroy, NullIsSafe) { pmt_tracker_destroy(nullptr); }
 
-TEST(PMTrackStub, StartStopReportNotImplemented) {
+TEST(PMTrackStub, LiveStartReportsDeviceNotImplementedAndStopIsIdempotent) {
     pmt_config_t cfg = DefaultConfig();
     pmt_tracker_t* t = pmt_tracker_create(&cfg);
     ASSERT_NE(t, nullptr);
     EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_DEVICE);
-    EXPECT_NE(std::strstr(pmt_get_last_error(), "not implemented in skeleton"), nullptr);
-    EXPECT_EQ(pmt_tracker_stop(t), PMT_ERROR_DEVICE);
+    EXPECT_NE(std::strstr(pmt_get_last_error(), "live device not implemented (M2-01)"), nullptr);
+    EXPECT_EQ(pmt_tracker_stop(t), PMT_OK);
     EXPECT_EQ(pmt_tracker_latest_seq(t), 0);
     pmt_tracker_destroy(t);
 }

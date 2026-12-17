@@ -12,6 +12,8 @@ static_assert(sizeof(pmt_status_t) == 4 && sizeof(pmt_class_t) == 4 && sizeof(pm
 static_assert(std::is_standard_layout_v<pmt_object_t> && std::is_trivial_v<pmt_object_t>);
 static_assert(std::is_standard_layout_v<pmt_stats_t> && std::is_trivial_v<pmt_stats_t>);
 static_assert(std::is_standard_layout_v<pmt_config_t> && std::is_trivial_v<pmt_config_t>);
+static_assert(std::is_standard_layout_v<pmt_stats_ex_t> && std::is_trivial_v<pmt_stats_ex_t>);
+static_assert(sizeof(pmt_image_t) == 4, "enums must be 32-bit");
 
 TEST(PMTrackLayout, Object) {
     EXPECT_EQ(sizeof(pmt_object_t), 88u);
@@ -61,4 +63,16 @@ TEST(PMTrackLayout, EnumValues) {
     EXPECT_EQ(PMT_ERROR_UNKNOWN, 6);
     EXPECT_EQ(PMT_CLASS_MOLD, 2);
     EXPECT_EQ(PMT_STATE_REMOVED, 6);
+}
+
+TEST(PMTrackLayout, StatsEx) {
+    EXPECT_EQ(sizeof(pmt_stats_ex_t), 64u);
+    EXPECT_EQ(alignof(pmt_stats_ex_t), 8u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, base), 0u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, perceptionP50Ms), 40u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, perceptionP95Ms), 44u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, latencyP50Ms), 48u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, latencyP95Ms), 52u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, objectCount), 56u);
+    EXPECT_EQ(offsetof(pmt_stats_ex_t, reserved), 60u);
 }

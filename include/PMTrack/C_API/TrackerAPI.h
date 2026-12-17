@@ -2,8 +2,9 @@
  * @file TrackerAPI.h
  * @brief PMTrackSDK C-API — tabletop object tracker (OAK camera to tracked objects).
  *
- * SKELETON STATUS: only version, error reporting, configuration and handle lifetime are
- * functional. start/stop report PMT_ERROR_DEVICE; get_objects/get_stats return empty data.
+ * STATUS: version, error reporting, configuration, handle lifetime, rig profile + catalogue loading,
+ * the synthetic frame source ("synthetic:" replayPath), perception thread, snapshots, stats, debug
+ * images and logging are functional. The live OAK device (M2-01) and replay are not yet implemented.
  *
  * All functions validate their arguments and never throw across the boundary; failures return a
  * non-zero @ref pmt_status_t (or null) and set a per-thread message retrievable via
@@ -37,10 +38,15 @@ PMTRACK_API pmt_tracker_t* pmt_tracker_create(const pmt_config_t* cfg);
 /** @brief Destroy a tracker. Null is ignored. */
 PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
 
-/** @brief Start the live device or replay. Skeleton: always PMT_ERROR_DEVICE (null handle: INVALID_HANDLE). */
+/**
+ * @brief Start capture and perception. @c replayPath "synthetic:" (optionally "synthetic:fps=60,w=64,h=48")
+ *        selects the deterministic synthetic source. The live device returns PMT_ERROR_DEVICE
+ *        ("live device not implemented (M2-01)"); other replay paths return PMT_ERROR_DEVICE as well.
+ *        Starting a running tracker is a no-op (PMT_OK). A tracker can be stopped and started again.
+ */
 PMTRACK_API pmt_status_t pmt_tracker_start(pmt_tracker_t* t);
 
-/** @brief Stop the tracker. Skeleton: always PMT_ERROR_DEVICE (null handle: INVALID_HANDLE). */
+/** @brief Stop capture and perception (joins threads) and publish an empty snapshot. Idempotent. */
 PMTRACK_API pmt_status_t pmt_tracker_stop(pmt_tracker_t* t);
 
 /** @brief Sequence number of the latest snapshot (0 = none yet, or null handle). */
@@ -56,8 +62,43 @@ PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t);
 PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t* out, int32_t capacity,
                                                  int32_t* outCount, int64_t* outSeq);
 
-/** @brief Copy the current statistics into @p out (required). */
+/** @brief Copy the current statistics into @p out (required). Thread-safe. */
 PMTRACK_API pmt_status_t pmt_tracker_get_stats(pmt_tracker_t* t, pmt_stats_t* out);
+
+/** @brief Extended statistics (percentiles, object count) into @p out (required). Thread-safe. */
+PMTRACK_API pmt_status_t pmt_tracker_get_stats_ex(pmt_tracker_t* t, pmt_stats_ex_t* out);
+
+/**
+ * @brief Copy the latest debug image (8-bit grayscale, row-major, width*height bytes).
+ * @param which A @ref pmt_image_t value.
+ * @param buf Destination; may be null only when @p cap is 0 (size query).
+ * @param cap Capacity of @p buf in bytes.
+ * @param w,h Receive the image size (required; 0 x 0 if no frame has been processed yet, in which
+ *            case nothing is written and PMT_OK is returned).
+ * @return PMT_ERROR_INVALID_ARGUMENT if @p cap is smaller than width*height (w/h are still set, so the
+ *         caller can resize), or @p which is unknown; PMT_ERROR_DEVICE if the image is not available.
+ */
+PMTRACK_API pmt_status_t pmt_tracker_copy_debug_image(pmt_tracker_t* t, int32_t which, uint8_t* buf, size_t cap,
+                                                      int32_t* w, int32_t* h);
+
+/**
+ * @brief Reload the rig profile from the configured rigProfilePath (after recalibration). On failure the
+ *        previous profile stays active and PMT_ERROR_CALIBRATION is returned with a message naming the
+ *        file and field. PMT_ERROR_CALIBRATION if no profile is configured.
+ */
+PMTRACK_API pmt_status_t pmt_tracker_reload_rig(pmt_tracker_t* t);
+
+/**
+ * @brief Configure process-wide logging (opt-in: nothing is written until this or a callback is set).
+ * @param dir Log directory for the rotating file sink (pmtrack-YYYYMMDD.log); empty means "logs";
+ *            null disables the file sink (the level still applies to callbacks).
+ * @param level Minimum level: 1 debug, 2 info, 3 warn, 4 error.
+ * @param keepDays Days of log files to keep (<= 0 means the default, 7).
+ */
+PMTRACK_API pmt_status_t pmt_log_configure(const char* dir, int32_t level, int32_t keepDays);
+
+/** @brief Install (or clear with null) a process-wide log callback; invoked on the logging thread. */
+PMTRACK_API void pmt_log_set_callback(pmt_log_callback_t cb, void* userData);
 
 #ifdef __cplusplus
 }

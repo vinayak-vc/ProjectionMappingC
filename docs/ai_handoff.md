@@ -1,5 +1,10 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: history rewritten (commit IDs changed)
+
+At the owner's request every commit message was rewritten to remove AI co-author trailers, and the result was force-pushed. Trees, authors and dates are unchanged, but **every commit ID changed**: existing clones must re-clone or `git fetch` + `git reset --hard origin/<branch>`. Commit IDs quoted in these docs were updated; older IDs quoted elsewhere are the pre-rewrite ones. An old-to-new ID map and full pre-rewrite bundles are kept outside the repo on the owner's PC.
+
+
 ## 2026-12-18: PMTrack stack and table calibration merged to main
 
 With the owner's go-ahead, `feat/pmtrack-service` (stacked on skeleton -> core -> perception -> tracking) and `feat/calib-table` were merged into `main` and pushed. The sections below describe each branch's work; read them as history of what is now on main. Next: M3-02 `com.viitorx.pmtrack` Unity package + P/Invoke, the in-process source (PMArtGen BT-42), and M2-01 OakFrameSource after the DepthAI decision (PMArtGen BT-23).

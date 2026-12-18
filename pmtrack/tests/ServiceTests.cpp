@@ -62,16 +62,18 @@ void BuildStatic(Scenario& s) {
     s.AddBook(250, -150, 15);
 }
 
+// One fixture session per test process. It must be a function-local static OBJECT, not a leaked pointer, so its
+// destructor deletes the folder at process exit: ctest runs every test in its own process, and the leaked version
+// left a ~55 MB folder in %TEMP% per test run (25 GB after a --repeat loop, which filled the disk).
 const std::string& StaticSession() {
-    static TempDir* dir = nullptr;
-    static std::string path;
-    if (dir == nullptr) {
-        dir = new TempDir("static"); // removed with the temp folder cleanup at the end of the process is not needed
+    static TempDir dir("static");
+    static const std::string path = [] {
         Scenario s(World::Get());
         BuildStatic(s);
-        path = (dir->path / "s").string();
-        s.WriteSession(path, 60, 1);
-    }
+        std::string p = (dir.path / "s").string();
+        s.WriteSession(p, 60, 1);
+        return p;
+    }();
     return path;
 }
 

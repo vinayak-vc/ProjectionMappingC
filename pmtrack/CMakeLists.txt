@@ -73,6 +73,7 @@ if(PMSDK_BUILD_TESTS)
     add_executable(pmtrack_tests
         tests/AllocCounter.cpp
         tests/ApiTests.cpp
+        tests/ApiFullTests.cpp
         tests/CalibTests.cpp
         tests/CatalogTests.cpp
         tests/LayoutTests.cpp

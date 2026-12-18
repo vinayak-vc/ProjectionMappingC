@@ -515,7 +515,7 @@ RunResult RunScenario(Scenario& s, int frames) {
         run.depthMsMax = std::max(run.depthMsMax, pf.depth.totalMs);
         Frame1 fr;
         fr.idx = i;
-        fr.tMs = f.deviceTimestampUs / 1000.0;
+        fr.tMs = static_cast<double>(f.deviceTimestampUs) / 1000.0;
         fr.objs.assign(buf.begin(), buf.begin() + n);
         fr.depthCands = pf.candidates;
         fr.cardCands = cf.cards;

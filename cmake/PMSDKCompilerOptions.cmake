@@ -26,8 +26,12 @@ function(pmsdk_apply_compiler_options target)
             -Wpedantic
             -Wshadow
             -Wconversion
-            -Wsign-conversion
-            -mavx2)
+            -Wsign-conversion)
+        # AVX2 is an x86-64 tuning flag only (no intrinsics are used). clang rejects it on arm64, e.g. the
+        # Apple Silicon macos-latest CI runners, so it is limited to x86 hosts.
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$")
+            target_compile_options(${target} PRIVATE -mavx2)
+        endif()
         if(PMSDK_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()

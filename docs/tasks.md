@@ -957,7 +957,7 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [x] M2-02: `IFrameSource` + `SyntheticFrameSource`, 3-slot drop-oldest `FrameRing`, capture + perception threads, double-buffered `SnapshotBuffer`, `StatsCollector` (fps, p50/p95, latency, drops), no per-frame allocation (tested)
 - [x] M2-12: `pmt::log` + rotating daily file sink (7 days, default `logs/`), `pmt_log_configure`/`pmt_log_set_callback`, `pmt_tracker_copy_debug_image`, `pmt_tracker_get_stats_ex`
 - [x] M2-08: `pmt::Catalog::LoadDir`, glyph map, `pmtrack_catalog_check` tool (ctest: v1 passes, 3 broken samples fail), `cataloguePath` wired into create
-- [ ] M2-01: live OAK device source (start still returns PMT_ERROR_DEVICE "live device not implemented (M2-01)")
+- [~] M2-01: live OAK device source: host side done (`OakFrameSource`, watchdog, reconnect, deviceState 3, D-072); plugin `pmtrack/oak` written but not yet compiled/run (needs depthai-core v2.32 + camera)
 - [ ] Calibrate the readability map with measured S1 data (plan C5); real perception replaces the placeholder in `TrackerCore::Process`
 - [ ] C# binding: add the new functions (stats_ex, copy_debug_image, reload_rig, log_*)
 
@@ -989,7 +989,7 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [x] M2-10: full C API verified by tests (objects, stats, images, reload_rig, record, latest_seq), Doxygen on every function, `pmtrack/README.md`
 - [x] M2-11: `PMTrackService.exe` (CLI, localhost-only, allowlist for remote, OSC v1 out/in, validation, exit codes), `PMTrackOscDump`, OSC codec + 12k fuzz test, e2e UDP tests
 - [x] `deviceState` 3 = device lost (hook `IFrameSource::Failed`), `reload_catalog` in `TrackerCore`
-- [ ] M2-01 live OAK source (sets deviceState 3 on unplug; owner's DepthAI decision pending)
+- [~] M2-01 live OAK source: see above (D-072)
 - [ ] Record `/pm/v1/health`, `acquire_device`, deviceState 3 in PMArtGen docs/06 (additions)
 - [ ] CI on Linux/macOS (service compiles via `#ifdef`, not verified here)
 

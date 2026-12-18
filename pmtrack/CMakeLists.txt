@@ -20,6 +20,7 @@ add_library(pmtrack_core STATIC
     src/Calib/ReadabilityMap.cpp
     src/Catalog/Catalog.cpp
     src/Core/Log.cpp
+    src/Device/OakFrameSource.cpp
     src/Perception/ArmFilter.cpp
     src/Perception/BookFit.cpp
     src/Perception/CardChannel.cpp
@@ -37,7 +38,7 @@ add_library(pmtrack_core STATIC
     src/Pipeline/TrackerCore.cpp)
 target_include_directories(pmtrack_core PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
-target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc opencv_objdetect)
+target_link_libraries(pmtrack_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc opencv_objdetect)
 pmsdk_apply_compiler_options(pmtrack_core)
 set_target_properties(pmtrack_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -85,6 +86,7 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp
         tests/ServiceTests.cpp
         tests/synthetic/IrRenderer.cpp
@@ -158,3 +160,9 @@ install(TARGETS pmtrack pmtrack_catalog_check PMTrackService
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/PMTrack
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.h")
+
+# --- PMTrackOak (M2-01): DepthAI plugin, optional (needs depthai-core v2.32, see oak/CMakeLists.txt) ---
+option(PMTRACK_BUILD_OAK_PLUGIN "Build the PMTrackOak DepthAI plugin (requires depthai-core v2.x)" OFF)
+if(PMTRACK_BUILD_OAK_PLUGIN)
+    add_subdirectory(oak)
+endif()

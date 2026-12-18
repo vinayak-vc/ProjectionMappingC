@@ -16,7 +16,7 @@ std::string UsageText() {
         "\n"
         "usage: PMTrackService --rig <rig.json> --catalog <dir> [source] [options]\n"
         "\n"
-        "source (default: live OAK device, not implemented yet -> exit 6):\n"
+        "source (default: live OAK device via the PMTrackOak plugin; no plugin or camera -> exit 6):\n"
         "  --replay <session dir>     replay a recorded session in real time\n"
         "  --synthetic                deterministic synthetic source (testing)\n"
         "  --loop                     restart a replay when it ends\n"

@@ -6,8 +6,9 @@
  * version, error reporting, configuration, handle lifetime, rig profile + catalogue loading, the
  * synthetic frame source ("synthetic:" replayPath), session replay (any other @c replayPath is a session
  * folder), perception (cards + books -> tracked objects), snapshots, stats (+ extended), debug images,
- * session recording, rig reload, the C6 health check and logging. The live OAK device (M2-01) is not yet
- * implemented: an empty @c replayPath fails with PMT_ERROR_DEVICE at pmt_tracker_start.
+ * session recording, rig reload, the C6 health check and logging. The live OAK device (M2-01) is selected by
+ * an empty @c replayPath (or "oak:fps=30,..."); it needs the PMTrackOak plugin and a camera, else
+ * pmt_tracker_start fails with PMT_ERROR_DEVICE.
  *
  * Conventions
  *  - All functions validate their arguments and never throw across the boundary; failures return a
@@ -61,8 +62,10 @@ PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
  *        selects the deterministic synthetic source. Any other path is a recorded session folder
  *        (optionally "<dir>?fast,speed=2,loop"): see ReplayFrameSource. Fast replay is lossless and
  *        deterministic; stats deviceState becomes 2 when a replay has ended and all frames are
- *        processed. The live device (empty path) returns PMT_ERROR_DEVICE ("live device not
- *        implemented (M2-01)"); an unreadable session returns PMT_ERROR_IO.
+ *        processed. The live device (empty path, or "oak:<options>", see OakFrameSource.h) loads the
+ *        PMTrackOak plugin; failure to load or open returns PMT_ERROR_DEVICE ("live device: ..."), a
+ *        bad option PMT_ERROR_INVALID_ARGUMENT. While the camera is lost and being reconnected,
+ *        deviceState is 3 and becomes 1 again when frames resume. An unreadable session returns PMT_ERROR_IO.
  *        Starting a running tracker is a no-op (PMT_OK). A tracker can be stopped and started again.
  */
 PMTRACK_API pmt_status_t pmt_tracker_start(pmt_tracker_t* t);

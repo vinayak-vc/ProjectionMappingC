@@ -11,6 +11,7 @@
 #include "PMTrack/Core/Log.h"
 #include <nlohmann/json.hpp>
 
+#include "PMTrack/Device/OakFrameSource.h"
 #include "PMTrack/Pipeline/ReplayFrameSource.h"
 #include "PMTrack/Pipeline/SyntheticFrameSource.h"
 
@@ -165,12 +166,21 @@ Result TrackerCore::Start(pmt_status_t* status) {
         return Result::Ok();
     }
     const std::string spec = cfg_.replayPath;
-    if (spec.empty()) {
-        *status = PMT_ERROR_DEVICE;
-        return Result::Fail("live device not implemented (M2-01)");
-    }
     std::unique_ptr<IFrameSource> src;
-    if (spec.compare(0, 10, "synthetic:") == 0) {
+    const bool live = spec.empty() || spec == "oak" || spec.compare(0, 4, "oak:") == 0;
+    if (live) {
+        // Live OAK device (M2-01): "" = defaults, or "oak:fps=..,exp=.." (OakFrameSource.h).
+        OakOptions opt;
+        Result r = OakOptions::Parse(spec, &opt);
+        if (!r) {
+            *status = PMT_ERROR_INVALID_ARGUMENT;
+            return r;
+        }
+        auto oak = std::make_unique<OakFrameSource>(std::move(opt));
+        // While the link is down (watchdog, reconnect) report deviceState 3; 1 again once frames resume.
+        oak->SetLinkListener([this](bool lost) { stats_.SetDeviceState(lost ? 3 : 1); });
+        src = std::move(oak);
+    } else if (spec.compare(0, 10, "synthetic:") == 0) {
         SyntheticOptions opt;
         Result r = SyntheticOptions::Parse(spec, &opt);
         if (!r) {
@@ -189,8 +199,8 @@ Result TrackerCore::Start(pmt_status_t* status) {
     }
     Result r = src->Open();
     if (!r) {
-        *status = PMT_ERROR_IO;
-        return Result::Fail("replay: " + r.message);
+        *status = live ? PMT_ERROR_DEVICE : PMT_ERROR_IO;
+        return Result::Fail((live ? "live device: " : "replay: ") + r.message);
     }
     // Size every buffer now; the threads never allocate per frame.
     const int32_t w = src->Width(), h = src->Height();
@@ -289,7 +299,7 @@ void TrackerCore::CaptureLoop() {
         stats_.SetDropped(ring_->dropped());
     }
     if (source_->Failed()) {
-        // Device lost / source failure: deviceState 3 (the watchdog and reconnect arrive with M2-01).
+        // Device lost / source failure: deviceState 3 (a live source that gives up after its retry limit).
         sourceFailed_.store(true, std::memory_order_release);
         stats_.SetDeviceState(3);
         if (log::Enabled(pmsdk::LogLevel::Error))

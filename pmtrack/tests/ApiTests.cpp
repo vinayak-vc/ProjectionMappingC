@@ -1,6 +1,7 @@
 // Behavioural tests for the PMTrack skeleton C API.
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "PMTrack/C_API/TrackerAPI.h"
@@ -83,12 +84,14 @@ TEST(PMTrackCreate, DefaultConfigSucceedsAndDestroyIsClean) {
 
 TEST(PMTrackDestroy, NullIsSafe) { pmt_tracker_destroy(nullptr); }
 
-TEST(PMTrackStub, LiveStartReportsDeviceNotImplementedAndStopIsIdempotent) {
+TEST(PMTrackStub, LiveStartWithoutDeviceReportsDeviceErrorAndStopIsIdempotent) {
     pmt_config_t cfg = DefaultConfig();
+    // Explicit missing plugin so the result never depends on a plugin or camera being installed.
+    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "%s", "oak:plugin=definitely_not_a_real_plugin_xyz.dll");
     pmt_tracker_t* t = pmt_tracker_create(&cfg);
     ASSERT_NE(t, nullptr);
     EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_DEVICE);
-    EXPECT_NE(std::strstr(pmt_get_last_error(), "live device not implemented (M2-01)"), nullptr);
+    EXPECT_NE(std::strstr(pmt_get_last_error(), "live device:"), nullptr);
     EXPECT_EQ(pmt_tracker_stop(t), PMT_OK);
     EXPECT_EQ(pmt_tracker_latest_seq(t), 0);
     pmt_tracker_destroy(t);

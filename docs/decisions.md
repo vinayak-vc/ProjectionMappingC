@@ -1199,3 +1199,20 @@ sent from the perception thread as one bundle (no polling). (5) Additions to doc
 `/pm/v1/health f i`, command `acquire_device`, deviceState 3. The 1 Hz stats message is the heartbeat.
 (6) `release_device` for a replay stops it (restart = from the beginning), after sending an empty frame. (7) `TrackerCore` catalogue is a
 shared_ptr with a generation counter so `reload_catalog` rebuilds the perception path on the next frame (tracks restart).
+
+## D-072 2026-12-18 - Live OAK source is a runtime-loaded plugin with a C ABI (M2-01)
+
+**Decision:** (1) All DepthAI code lives in `pmtrack/oak/OakPlugin.cpp`, built as the separate DLL `PMTrackOak` (option
+`PMTRACK_BUILD_OAK_PLUGIN`, default OFF, needs depthai-core v2.32, D-018/D-033). PMTrack loads it at runtime through the plain-C table in
+`include/PMTrack/Device/OakPluginAbi.h` (ABI version 1). **Why:** prebuilt depthai-core passes `std::string`/`std::vector` across its DLL
+boundary and so needs the dynamic CRT, while PMTrack builds with the static CRT (same reason as `PMSDKOakCamera`, D-044); the plugin keeps
+both worlds apart, PMTrack builds and tests with no DepthAI installed, and a v3 port touches only the plugin. (2) `OakFrameSource` (core, no
+DepthAI types) owns the watchdog and reconnect: no frame for 1 s or an explicit LOST => link lost; device closed; reopen with backoff
+0.5/1/2/4/5 s (capped), forever by default (`retries=N` gives up and sets `Failed()`). A new `IFrameSource::SetLinkListener` lets the tracker
+report `deviceState` 3 while the link is down and 1 when frames resume (C API unchanged). (3) Live is selected by an empty `replayPath` (as
+frozen in docs/06) or `oak:<options>` (fps, exp, iso, dot, flood, mains, plugin, retries). A missing plugin or camera fails
+`pmt_tracker_start` with `PMT_ERROR_DEVICE` ("live device: ..."). (4) The IR image is the **rectified left** frame (aligned with depth),
+not the raw mono. (5) Device and USB frame drops are counted from gaps in the device sequence number.
+**Status:** host logic fully tested with a fake device (14 tests, 25x repeat stable). The plugin is NOT yet compiled or run: no depthai-core
+on the build PC; the first-build checklist is in the OakPlugin.cpp header. Per-frame dot/flood alternation is deferred until hardware tests.
+

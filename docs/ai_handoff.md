@@ -1,5 +1,23 @@
 # AI Agent Handoff Document
 
+## PMTrack service, full C API, C6 health check (2026-12-18, D-069/D-070, cards M2-10 / M2-11 / M2-13; branch feat/pmtrack-service)
+
+Based on feat/pmtrack-tracking (2be56fb). Commits: 233e691 (M2-13), 35dc450 (M2-10), 01667c1 (M2-11), f873f6f (docs).
+New: `pmt_calib_health_check` + `PMT_STATS_FLAG_CALIB_DRIFT` (anonymous union with `reserved`: layout tests unchanged),
+`RigProfile::cornerMarkersMm`, `TrackerCore::{HealthCheck,ReloadCatalog}`, deviceState 3, `pmtrack/service/` (`PMTrackService.exe`,
+`PMTrackOscDump.exe`, OSC codec, UDP wrapper, protocol, CLI), `pmtrack/README.md`. Tests: ctest 390 (+2 disabled manual helpers), was 356:
+HealthTests 5, ApiFullTests 3, OscTests 10 (incl. 12000-packet fuzz), ServiceTests 16 (incl. 3000 hostile datagrams to a live service,
+child-process e2e). New stateful/network tests ran with `--repeat until-fail:20`.
+Demo: `core/build/core-rel/bin/PMTrackService.exe --replay C:\Unity\ProjectionMappingC_wt\_demo_service_session --loop --rig <repo>\pmtrack\tests\data\rigs\sim-pooltable-8ft.json --catalog <repo>\pmtrack\tests\data\catalog_v1 --osc-out 127.0.0.1:9100`
+(regenerate: `PMTRACK_DEMO_SESSION_DIR=<dir> pmtrack_tests --gtest_also_run_disabled_tests --gtest_filter=*WriteDemoServiceSession`).
+Gotchas: (1) the service uses `TrackerCore` directly (snapshot observer), not the C API; (2) sockets are IPv4 literals only; (3) the POSIX
+paths of Net.cpp and the tests are not compiled here (Windows only); (4) `release_device` on a replay restarts it from the beginning on
+acquire; (5) split bundles each repeat `/pm/v1/frame` with the total count (the Unity receiver relies on it); (6) additions still to be
+written into PMArtGen docs/06: `/pm/v1/health`, `acquire_device`, deviceState 3.
+Modified/new: `include/PMTrack/{C_API/*,Calib/RigProfile.h,Pipeline/{Frame,TrackerCore,StatsCollector}.h}`, `pmtrack/src/{C_API,Calib/RigProfile.cpp,
+Pipeline/TrackerCore.cpp}`, `pmtrack/service/*`, `pmtrack/tests/{HealthTests,ApiFullTests,OscTests,ServiceTests}.cpp`, fixture rig, `pmtrack/CMakeLists.txt`, `Doxyfile`, docs.
+Next recommended: M2-01 live device (then the device-lost watchdog -> deviceState 3), C# binding of `pmt_calib_health_check`, real-recording retune.
+
 ## PMTrack card channel, fusion tracker, synthetic harness (2026-12-18, D-066..D-068, cards M2-07 / M2-09 / M2-14; branch feat/pmtrack-tracking)
 
 Built on feat/pmtrack-perception (3555385). New: `CardChannel` (ArUco 4x4_50 on the IR/mono frame, sub-pixel edge-fit pose on the

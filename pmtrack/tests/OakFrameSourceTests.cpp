@@ -110,13 +110,16 @@ TEST(OakOptionsTest, DefaultsAndOverrides) {
     EXPECT_EQ(o.fps, 30);
     EXPECT_EQ(o.exposureUs, 8000);
     EXPECT_EQ(o.mainsHz, 50);
-    EXPECT_EQ(o.dotMa, 0.0f);
-    ASSERT_TRUE(OakOptions::Parse("oak:fps=60,exp=0,iso=800,dot=765.5,flood=200,mains=60,retries=3,plugin=x.dll", &o));
+    EXPECT_EQ(o.median, 0);
+    EXPECT_EQ(o.lrCheck, 1);
+    EXPECT_EQ(o.postFilters, 0);
+    EXPECT_EQ(o.dotIntensity, 0.0f);
+    ASSERT_TRUE(OakOptions::Parse("oak:fps=60,exp=0,iso=800,dot=0.75,flood=0.2,mains=60,retries=3,plugin=x.dll", &o));
     EXPECT_EQ(o.fps, 60);
     EXPECT_EQ(o.exposureUs, 0);
     EXPECT_EQ(o.iso, 800);
-    EXPECT_FLOAT_EQ(o.dotMa, 765.5f);
-    EXPECT_FLOAT_EQ(o.floodMa, 200.0f);
+    EXPECT_FLOAT_EQ(o.dotIntensity, 0.75f);
+    EXPECT_FLOAT_EQ(o.floodIntensity, 0.2f);
     EXPECT_EQ(o.mainsHz, 60);
     EXPECT_EQ(o.retries, 3);
     EXPECT_EQ(o.plugin, "x.dll");
@@ -127,9 +130,16 @@ TEST(OakOptionsTest, RejectsBadInput) {
     EXPECT_FALSE(OakOptions::Parse("oak:fps=0", &o));
     EXPECT_FALSE(OakOptions::Parse("oak:fps=abc", &o));
     EXPECT_FALSE(OakOptions::Parse("oak:mains=55", &o));
+    EXPECT_FALSE(OakOptions::Parse("oak:median=4", &o));
+    EXPECT_FALSE(OakOptions::Parse("oak:post=2", &o));
+    ASSERT_TRUE(OakOptions::Parse("oak:post=1,lrcheck=0,median=5", &o));
+    EXPECT_EQ(o.postFilters, 1);
+    EXPECT_EQ(o.lrCheck, 0);
+    EXPECT_EQ(o.median, 5);
     EXPECT_FALSE(OakOptions::Parse("oak:bogus=1", &o));
     EXPECT_FALSE(OakOptions::Parse("oak:fps", &o));
     EXPECT_FALSE(OakOptions::Parse("oak:dot=-1", &o));
+    EXPECT_FALSE(OakOptions::Parse("oak:flood=1.5", &o));
     EXPECT_FALSE(OakOptions::Parse("replay:foo", &o));
 }
 

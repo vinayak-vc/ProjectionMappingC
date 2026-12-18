@@ -390,7 +390,10 @@ TEST(PMTrackServiceExit, BadRigCatalogSourceAndPortMapToTheirCodes) {
         o.oscIn = {"127.0.0.1", 0};
         Service s(o); s.SetQuiet(true);
         EXPECT_EQ(s.Run(), kExitSource); }
-    {   ServiceOptions o = BaseOptions("");   // no source selected = live device, not implemented yet
+    {   // Live device with a plugin that does not exist: kExitSource, whatever is installed next to the
+        // test binary (an empty source would open a real camera when PMTrackOak.dll is deployed).
+        ServiceOptions o = BaseOptions("oak:plugin=definitely_not_a_real_plugin_xyz.dll");
+        o.loop = false;
         o.oscIn = {"127.0.0.1", 0};
         Service s(o); s.SetQuiet(true);
         EXPECT_EQ(s.Run(), kExitSource); }

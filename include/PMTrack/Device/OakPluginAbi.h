@@ -27,9 +27,12 @@ typedef struct pmt_oak_open_t {
     int32_t fps;          /**< Stereo/mono frame rate (default 30). */
     int32_t exposureUs;   /**< Fixed mono exposure in microseconds; 0 = auto. */
     int32_t iso;          /**< Fixed ISO when exposureUs > 0 (default 400). */
-    float dotMa;          /**< IR dot projector current in mA (0 = off). */
-    float floodMa;        /**< IR flood light current in mA (0 = off). */
+    float dotIntensity;    /**< IR dot projector intensity 0..1 (0 = off). */
+    float floodIntensity;  /**< IR flood light intensity 0..1 (0 = off). */
     int32_t mainsHz;      /**< Anti-banding mains frequency: 50, 60 or 0 = off. */
+    int32_t median;       /**< Depth median filter kernel: 0 = off, 3, 5 or 7. */
+    int32_t lrCheck;      /**< Left-right consistency check: 1 = on, 0 = off (faster, more outliers). */
+    int32_t postFilters;  /**< Device depth post-filters (spatial, temporal, speckle, decimation): 1 = on, 0 = off. */
 } pmt_oak_open_t;
 
 /** @brief Result codes of pmt_oak_read. */

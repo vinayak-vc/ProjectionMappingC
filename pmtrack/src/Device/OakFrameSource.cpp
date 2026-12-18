@@ -44,7 +44,7 @@ bool ParseFloat(const std::string& v, float* out) {
         return false;
     char* end = nullptr;
     const double x = std::strtod(v.c_str(), &end);
-    if (end == v.c_str() || *end != '\0' || x < 0.0 || x > 2000.0)
+    if (end == v.c_str() || *end != '\0' || x < 0.0 || x > 1.0)
         return false;
     *out = static_cast<float>(x);
     return true;
@@ -108,11 +108,17 @@ Result OakOptions::Parse(const std::string& spec, OakOptions* out) {
             else if (k == "iso")
                 ok = ParseInt(v, &o.iso) && o.iso >= 100 && o.iso <= 1600;
             else if (k == "dot")
-                ok = ParseFloat(v, &o.dotMa);
+                ok = ParseFloat(v, &o.dotIntensity);
             else if (k == "flood")
-                ok = ParseFloat(v, &o.floodMa);
+                ok = ParseFloat(v, &o.floodIntensity);
             else if (k == "mains")
                 ok = ParseInt(v, &o.mainsHz) && (o.mainsHz == 0 || o.mainsHz == 50 || o.mainsHz == 60);
+            else if (k == "median")
+                ok = ParseInt(v, &o.median) && (o.median == 0 || o.median == 3 || o.median == 5 || o.median == 7);
+            else if (k == "lrcheck")
+                ok = ParseInt(v, &o.lrCheck) && (o.lrCheck == 0 || o.lrCheck == 1);
+            else if (k == "post")
+                ok = ParseInt(v, &o.postFilters) && (o.postFilters == 0 || o.postFilters == 1);
             else if (k == "retries")
                 ok = ParseInt(v, &o.retries) && o.retries >= 0;
             else if (k == "plugin")
@@ -180,9 +186,12 @@ Result OakFrameSource::OpenDevice() {
     cfg.fps = opt_.fps;
     cfg.exposureUs = opt_.exposureUs;
     cfg.iso = opt_.iso;
-    cfg.dotMa = opt_.dotMa;
-    cfg.floodMa = opt_.floodMa;
+    cfg.dotIntensity = opt_.dotIntensity;
+    cfg.floodIntensity = opt_.floodIntensity;
     cfg.mainsHz = opt_.mainsHz;
+    cfg.median = opt_.median;
+    cfg.lrCheck = opt_.lrCheck;
+    cfg.postFilters = opt_.postFilters;
     char err[256] = {0};
     void* h = nullptr;
     int32_t w = 0, hh = 0;

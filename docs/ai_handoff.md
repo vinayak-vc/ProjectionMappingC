@@ -3,7 +3,8 @@
 ## 2026-12-18: M2-01 live OAK source, host side (branch feat/m2-01-oak-source, D-072, PMArtGen card BT-24)
 
 **What**: `OakFrameSource` (`include/PMTrack/Device/`, `pmtrack/src/Device/`) with watchdog and reconnect, the plugin ABI `OakPluginAbi.h`, the DepthAI plugin `pmtrack/oak/OakPlugin.cpp` (separate DLL, option `PMTRACK_BUILD_OAK_PLUGIN`), `pmtrack_oak_smoke` hardware tool, `IFrameSource::SetLinkListener`, live start wired in `TrackerCore` (empty `replayPath` or `oak:<options>`). Tests: `OakFrameSourceTests.cpp` (fake device: frames, drops, watchdog, reconnect, retry limit, Close unblock, ABI mismatch), ctest 404/404, Oak tests 25x repeat stable.
-**Not done / unverified**: the plugin has never been compiled or run (no depthai-core v2.32 on the PC; the first-build checklist is in its header). Per-frame dot/flood alternation, 30 fps for 30 min and unplug/replug on real hardware are the card's acceptance and still open.
+**Verified on hardware (2026-12-18)**: the plugin builds against depthai-core v2.32.0 and streams 1280x800 depth+IR at 30 fps, 0 drops, USB 3 (post-filters off; on = 16 fps). Run `build/core-rel/bin/pmtrack_oak_smoke.exe 10` (needs `depthai-core.dll`, `libusb-1.0.dll` next to it).
+**Not done**: 30 min soak, unplug/replug check, dot/flood alternation. Build: `_pmbuild_oak.bat` in the worktree (configures `-DPMTRACK_BUILD_OAK_PLUGIN=ON -DCMAKE_PREFIX_PATH=...depthai-core-v2.32.0-win64`). Per-frame dot/flood alternation, 30 fps for 30 min and unplug/replug on real hardware are the card's acceptance and still open.
 **Next**: install depthai-core v2.32 (`-DCMAKE_PREFIX_PATH=<pkg>`), build with `-DPMTRACK_BUILD_OAK_PLUGIN=ON`, run `pmtrack_oak_smoke`, then the service live (`PMTrackService --rig ... --catalog ...` with no source).
 
 ## 2026-12-18: history rewritten (commit IDs changed)

@@ -1213,6 +1213,10 @@ report `deviceState` 3 while the link is down and 1 when frames resume (C API un
 frozen in docs/06) or `oak:<options>` (fps, exp, iso, dot, flood, mains, plugin, retries). A missing plugin or camera fails
 `pmt_tracker_start` with `PMT_ERROR_DEVICE` ("live device: ..."). (4) The IR image is the **rectified left** frame (aligned with depth),
 not the raw mono. (5) Device and USB frame drops are counted from gaps in the device sequence number.
-**Status:** host logic fully tested with a fake device (14 tests, 25x repeat stable). The plugin is NOT yet compiled or run: no depthai-core
-on the build PC; the first-build checklist is in the OakPlugin.cpp header. Per-frame dot/flood alternation is deferred until hardware tests.
+**Status:** host logic fully tested with a fake device (25x repeat stable). The plugin compiles against depthai-core v2.32.0 (win64 package in
+`build/deps`) and ran on the OAK-D-PRO-W (USB 3): 1280x800 subpixel depth + rectified-left IR at **30 fps, 0 drops** with the device
+post-filters off (option `post=0`, default); with the DEFAULT preset's post-filters on the stereo node tops out at 16 fps. Median filter,
+L-R check and queue size do not change the rate. IR intensities are 0..1 (v2.32 API; mA variants deprecated). Still open: 30-minute soak,
+unplug/replug on hardware, per-frame dot/flood alternation. Tests must never depend on an installed plugin: with PMTrackOak.dll deployed an
+empty source opens the real camera (a service test hung on this), so tests use an explicit missing plugin path.
 

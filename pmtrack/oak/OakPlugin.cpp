@@ -9,11 +9,14 @@
  *              channel. (The raw mono stream is NOT aligned with depth.)
  * Exposure is fixed (anti-banding set), so the table readability does not breathe with the projection.
  *
- * NOT YET VERIFIED ON HARDWARE: written against the depthai-core v2.x API from its documented
- * interface and not compiled or run until the v2.32 package is installed on the build PC. Items to
- * check at first build: PresetMode::HIGH_DENSITY, setDepthAlign(CameraBoardSocket), the IR brightness
- * calls (setIrLaserDotProjectorBrightness / setIrFloodLightBrightness in mA vs the newer *Intensity
- * variants), and the host-synced timestamp clock being std::chrono::steady_clock.
+ * MEASURED (OAK-D-PRO-W, USB 3, 2026-12-18): 1280x800 subpixel at 30 fps, 0 drops, with post-filters
+ * off; with the DEFAULT preset's post-filters on it delivers 16 fps. Median filter and the L-R check do not
+ * change the rate.
+ *
+ * STATUS: compiles against depthai-core v2.32.0 (win64 package, MSVC 14.44, 2026-12-18). Hardware
+ * behaviour is verified with tools pmtrack_oak_smoke (see BT-24): preset DEFAULT may need tuning for
+ * 30 fps at 1280x800, the host-synced timestamp clock is assumed to be std::chrono::steady_clock, and
+ * IR intensity is 0..1 (v2.32 API; the mA variants are deprecated).
  *
  * Dual dot/flood alternation per frame is not implemented (plan §3.3: constant IR settings now;
  * alternation needs hardware tests, tracked on BT-24).
@@ -91,19 +94,35 @@ PMT_OAK_EXPORT int32_t pmt_oak_open(const pmt_oak_open_t* cfg, void** handle, in
         left->setBoardSocket(dai::CameraBoardSocket::CAM_B);
         right->setBoardSocket(dai::CameraBoardSocket::CAM_C);
 
-        stereo->setDefaultProfilePreset(dai::node::StereoDepth::PresetMode::HIGH_DENSITY);
+        stereo->setDefaultProfilePreset(dai::node::StereoDepth::PresetMode::DEFAULT);
         stereo->setDepthAlign(dai::CameraBoardSocket::CAM_B);
-        stereo->setSubpixel(true);
+        if (cfg->postFilters == 0) {
+            // The DEFAULT preset enables spatial/temporal/speckle/decimation filters, which cap the stereo
+            // node at ~16 fps at 1280x800 here (measured); without them it runs at the full 30 fps.
+            // PMTrack filters depth itself (arm filter, height map), so they are off by default.
+            dai::RawStereoDepthConfig sc = stereo->initialConfig.get();
+            sc.postProcessing.spatialFilter.enable = false;
+            sc.postProcessing.temporalFilter.enable = false;
+            sc.postProcessing.speckleFilter.enable = false;
+            sc.postProcessing.decimationFilter.decimationFactor = 1;
+            stereo->initialConfig.set(sc);
+        }
+        stereo->setLeftRightCheck(cfg->lrCheck != 0);
+        stereo->setSubpixel(true); // needed: whole-pixel depth steps are ~22 mm at 1.2 m
+        stereo->initialConfig.setMedianFilter(cfg->median == 3   ? dai::MedianFilter::KERNEL_3x3
+                                              : cfg->median == 5 ? dai::MedianFilter::KERNEL_5x5
+                                              : cfg->median == 7 ? dai::MedianFilter::KERNEL_7x7
+                                                                 : dai::MedianFilter::MEDIAN_OFF);
         left->out.link(stereo->left);
         right->out.link(stereo->right);
         stereo->depth.link(xDepth->input);
         stereo->rectifiedLeft.link(xIr->input);
 
         dev->device = std::make_unique<dai::Device>(pipeline);
-        if (cfg->dotMa > 0.0f)
-            dev->device->setIrLaserDotProjectorBrightness(cfg->dotMa);
-        if (cfg->floodMa > 0.0f)
-            dev->device->setIrFloodLightBrightness(cfg->floodMa);
+        if (cfg->dotIntensity > 0.0f)
+            dev->device->setIrLaserDotProjectorIntensity(cfg->dotIntensity);
+        if (cfg->floodIntensity > 0.0f)
+            dev->device->setIrFloodLightIntensity(cfg->floodIntensity);
         dev->depthQ = dev->device->getOutputQueue("depth", 4, false);
         dev->irQ = dev->device->getOutputQueue("ir", 4, false);
         dev->w = 1280;

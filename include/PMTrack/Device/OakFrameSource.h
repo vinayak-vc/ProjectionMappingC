@@ -6,7 +6,7 @@
  * Spec string (pmt_config_t::replayPath is empty for live; the same options may be given as
  * "oak:fps=30,exp=8000,iso=400,dot=0,flood=0,mains=50,plugin=<path>,retries=0"):
  *   fps (default 30), exp (fixed exposure us, 0 auto, default 8000), iso (default 400),
- *   dot / flood (IR currents in mA, default 0 = off), mains (0/50/60, default 50),
+ *   dot / flood (IR intensities 0..1, default 0 = off), mains (0/50/60, default 50), median (0/3/5/7, default 0), lrcheck (0/1, default 1), post (0/1 device post-filters, default 0),
  *   plugin (path of PMTrackOak.dll, default: next to the host executable/library via the OS search),
  *   retries (reconnect attempts before the source reports failure; 0 = keep trying, default 0).
  *
@@ -35,9 +35,12 @@ struct OakOptions {
     int32_t fps = 30;
     int32_t exposureUs = 8000;
     int32_t iso = 400;
-    float dotMa = 0.0f;
-    float floodMa = 0.0f;
+    float dotIntensity = 0.0f;   ///< IR dot projector 0..1.
+    float floodIntensity = 0.0f; ///< IR flood light 0..1.
     int32_t mainsHz = 50;
+    int32_t lrCheck = 1;     ///< Left-right check (0 off is faster, more outliers).
+    int32_t postFilters = 0; ///< Device post-filters; on halves the frame rate at 1280x800 (measured 16 vs 30 fps).
+    int32_t median = 0;      ///< Depth median filter kernel (0 off, 3, 5, 7); costs device time.
     std::string plugin;      ///< Empty = "PMTrackOak.dll" (".so"/".dylib" elsewhere) via the OS search path.
     int32_t retries = 0;     ///< 0 = reconnect forever.
     int32_t watchdogMs = 1000;

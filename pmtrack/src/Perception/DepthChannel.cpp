@@ -222,7 +222,7 @@ void DepthChannel::RenderHeightImage(uint8_t* out) const {
     const size_t cells = m.height.size();
     for (size_t i = 0; i < cells; ++i) {
         const float v = m.height[i];
-        out[i] = (v == v && v > 0.0f) ? static_cast<uint8_t>(std::min(255.0f, v * 4.0f)) : 0;
+        out[i] = (v == v && v > 0.0f) ? static_cast<uint8_t>(std::min(255.0f, v * 4.0f)) : uint8_t{0};
     }
 }
 

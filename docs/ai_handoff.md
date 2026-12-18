@@ -2,8 +2,10 @@
 
 ## 2026-12-18: M3-12 `PMTrackCalibrationWizard` (branch `feat/bt-51-calib-wizard`)
 
-- **What**: Added `PMTrackCalibrationWizard` (`Runtime/PMTrackCalibrationWizard.cs`) in `com.viitorx.pmtrack` (with `com.viitorx.pmsdk` / `vxpmsdk` dependency), `IPMTTrackerControl` (`OscTrackerControl`, `InProcessTrackerControl`), and `PMSDKTableCalibrationRunner` (C1–C4). Sequences `release_device` → C1–C3 → validate & export `rig_calibration.json` → `acquire_device` → `reload_rig`, guaranteeing `acquire_device` on failure after release.
-- **Tests**: `PMTrackCalibrationWizardTests.cs` (5 tests: full sequence + export/reload, calibration failure reacquires device, release failure abort, reload failure reporting, OSC command adapter). `vxpmtrack.Tests.Editor` 12/12 pass.
+- **What**: Added `PMTrackCalibrationWizard` (`Runtime/PMTrackCalibrationWizard.cs`) in `com.viitorx.pmtrack` (with `com.viitorx.pmsdk` / `vxpmsdk` dependency), `IPMTTrackerControl` (`OscTrackerControl`, `InProcessTrackerControl`), `ICalibrationCapture` (`PMSDKOakCalibrationCapture` stub), and `PMSDKTableCalibrationRunner` (C1–C4).
+- **Review fixes**: `OscTrackerControl` now confirms `release_device` (`TrackingState.Stopped`) and `acquire_device` (`TrackingState.Tracking`, skipped for replay/synthetic) via injected `Func<TrackingState>` + clock with a 5 s default timeout. `PMSDKRigProfileExport.Write` writes to a temp file in the same directory and atomically replaces `rig_calibration.json`.
+- **Capture gap**: `PMSDKOakCalibrationCapture` is a documented stub because `com.viitorx.pmsdk` has no native ArUco detector (host `IPMSDKMarkerDetector` required) and Gray-code sweeps in `PMSDKCalibrationManager` are coroutine-driven; real hardware capture has not been run.
+- **Tests**: `PMTrackCalibrationWizardTests.cs` 9/9 pass; `vxpmtrack.Tests.Editor` 16/16 pass.
 - **Next**: BT-56 (mold twin rendering in `com.viitorx.artgen`).
 
 ## 2026-12-18: M3-02 `com.viitorx.pmtrack` Unity package scaffold (branch `feat/bt-41-pmtrack-package`)

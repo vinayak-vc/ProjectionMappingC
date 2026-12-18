@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
 using vxpmsdk.Components;
 
 namespace ViitorX.PMTrack
@@ -26,22 +28,82 @@ namespace ViitorX.PMTrack
 
     /// <summary>
     /// Adapter for OSC-backed trackers: sends <c>release_device</c>, <c>acquire_device</c>, and <c>reload_rig</c>
-    /// via a command sender delegate (e.g. <c>PMTrackOscSource.SendCommand</c>).
+    /// via a command sender delegate (e.g. <c>PMTrackOscSource.SendCommand</c>), and confirms device state
+    /// transitions via <paramref name="getState"/> before returning so the OAK camera is never opened by two owners.
     /// </summary>
     public sealed class OscTrackerControl : IPMTTrackerControl
     {
+        public const double DefaultConfirmTimeoutSeconds = 5.0;
+
         private readonly Func<string, bool> _sendCommand;
         private readonly Func<string> _getLastError;
+        private readonly Func<TrackingState> _getState;
+        private readonly Func<double> _clockSeconds;
+        private readonly double _timeoutSeconds;
+        private readonly bool _isReplayOrSynthetic;
+        private readonly int _pollSleepMs;
 
-        public OscTrackerControl(Func<string, bool> sendCommand, Func<string> getLastError = null)
+        public OscTrackerControl(
+            Func<string, bool> sendCommand,
+            Func<string> getLastError = null,
+            Func<TrackingState> getState = null,
+            Func<double> clockSeconds = null,
+            double timeoutSeconds = DefaultConfirmTimeoutSeconds,
+            bool isReplayOrSynthetic = false,
+            int pollSleepMs = 10)
         {
             _sendCommand = sendCommand ?? throw new ArgumentNullException(nameof(sendCommand));
             _getLastError = getLastError;
+            _getState = getState;
+            _clockSeconds = clockSeconds ?? DefaultClock;
+            _timeoutSeconds = Math.Max(0.0, timeoutSeconds);
+            _isReplayOrSynthetic = isReplayOrSynthetic;
+            _pollSleepMs = Math.Max(0, pollSleepMs);
         }
 
-        public bool ReleaseDevice(out string error) => Send("release_device", out error);
-        public bool AcquireDevice(out string error) => Send("acquire_device", out error);
+        private static readonly Stopwatch DefaultStopwatch = Stopwatch.StartNew();
+        private static double DefaultClock() => DefaultStopwatch.Elapsed.TotalSeconds;
+
+        public bool ReleaseDevice(out string error)
+        {
+            if (!Send("release_device", out error)) return false;
+            if (_getState == null) return true;
+            return WaitForState(
+                TrackingState.Stopped,
+                $"Timed out after {_timeoutSeconds:0.0} s waiting for PMTrack to release the camera (deviceState != Stopped).",
+                out error);
+        }
+
+        public bool AcquireDevice(out string error)
+        {
+            if (!Send("acquire_device", out error)) return false;
+            if (_getState == null || _isReplayOrSynthetic) return true;
+            return WaitForState(
+                TrackingState.Tracking,
+                $"Timed out after {_timeoutSeconds:0.0} s waiting for PMTrack to re-acquire the camera (deviceState != Tracking).",
+                out error);
+        }
+
         public bool ReloadRig(out string error) => Send("reload_rig", out error);
+
+        private bool WaitForState(TrackingState expected, string timeoutMessage, out string error)
+        {
+            double deadline = _clockSeconds() + _timeoutSeconds;
+            while (true)
+            {
+                if (_getState() == expected)
+                {
+                    error = "";
+                    return true;
+                }
+                if (_clockSeconds() >= deadline)
+                {
+                    error = timeoutMessage;
+                    return false;
+                }
+                if (_pollSleepMs > 0) Thread.Sleep(_pollSleepMs);
+            }
+        }
 
         private bool Send(string cmd, out string error)
         {
@@ -136,6 +198,45 @@ namespace ViitorX.PMTrack
         public string OutputPath = "";
     }
 
+    /// <summary>
+    /// Captures live calibration inputs (depth frame, corner markers, Gray-code correspondences, validation landings)
+    /// after PMTrack has released the OAK camera.
+    /// </summary>
+    public interface ICalibrationCapture
+    {
+        bool Capture(CalibrationInput template, out CalibrationInput captured, out string error);
+    }
+
+    /// <summary>
+    /// Documented stub for live OAK + Gray-code capture on top of <see cref="PMSDKOakCalibrationCamera"/>.
+    /// <c>com.viitorx.pmsdk</c> provides <see cref="PMSDKOakCalibrationCamera.CaptureDepth"/> and
+    /// <see cref="PMSDKOakCalibrationCamera.CaptureLuminance"/>, but has no native ArUco detector
+    /// (<see cref="IPMSDKMarkerDetector"/> must be supplied by the host) and Gray-code projector sweeps are
+    /// coroutine-driven in <c>PMSDKCalibrationManager</c>. Until those are wired to a synchronous capture session,
+    /// <see cref="Capture"/> returns false with the missing requirements.
+    /// </summary>
+    public sealed class PMSDKOakCalibrationCapture : ICalibrationCapture
+    {
+        private readonly IPMSDKMarkerDetector _markerDetector;
+
+        public PMSDKOakCalibrationCapture(IPMSDKMarkerDetector markerDetector = null)
+        {
+            _markerDetector = markerDetector;
+        }
+
+        public bool Capture(CalibrationInput template, out CalibrationInput captured, out string error)
+        {
+            captured = null;
+            if (_markerDetector == null)
+            {
+                error = "Live OAK calibration capture requires a host IPMSDKMarkerDetector (ArUco DICT_4X4_50 ids 46..49) and a synchronous Gray-code sweep driver; pmsdk has no native ArUco detector.";
+                return false;
+            }
+            error = "Live synchronous Gray-code + validation crosshair sweep is not yet wired to PMSDKOakCalibrationCamera.";
+            return false;
+        }
+    }
+
     /// <summary>Executes C1–C3 calibration and builds the C4 rig profile.</summary>
     public interface IPMTCalibrationRunner
     {
@@ -219,9 +320,7 @@ namespace ViitorX.PMTrack
         }
     }
 
-    /// <summary>
-    /// Result of a completed <see cref="PMTrackCalibrationWizard.Run"/> invocation.
-    /// </summary>
+    /// <summary>Result of a completed <see cref="PMTrackCalibrationWizard.Run"/> invocation.</summary>
     public sealed class CalibrationWizardResult
     {
         public bool Success;
@@ -234,14 +333,16 @@ namespace ViitorX.PMTrack
 
     /// <summary>
     /// Sequences table calibration across PMTrack and pmsdk (plan §6.1, BT-51):
-    /// <c>release_device</c> → pmsdk C1–C4 → export <c>rig_calibration.json</c> → <c>acquire_device</c> → <c>reload_rig</c>.
-    /// Guarantees <c>acquire_device</c> is attempted if calibration or export fails after <c>release_device</c>.
+    /// <c>release_device</c> (confirmed) → optional <see cref="ICalibrationCapture"/> → pmsdk C1–C4 →
+    /// atomic export <c>rig_calibration.json</c> → <c>acquire_device</c> (confirmed) → <c>reload_rig</c>.
+    /// Guarantees <c>acquire_device</c> is attempted if capture, calibration, or export fails after <c>release_device</c>.
     /// </summary>
     public sealed class PMTrackCalibrationWizard
     {
         private readonly IPMTTrackerControl _tracker;
         private readonly IPMTCalibrationRunner _runner;
         private readonly Action<string, PMSDKRigProfile> _exporter;
+        private readonly ICalibrationCapture _capture;
 
         public CalibrationWizardStep CurrentStep { get; private set; } = CalibrationWizardStep.Idle;
         public string OperatorMessage { get; private set; } = "Ready to calibrate.";
@@ -252,19 +353,19 @@ namespace ViitorX.PMTrack
         public PMTrackCalibrationWizard(
             IPMTTrackerControl tracker,
             IPMTCalibrationRunner runner = null,
-            Action<string, PMSDKRigProfile> exporter = null)
+            Action<string, PMSDKRigProfile> exporter = null,
+            ICalibrationCapture capture = null)
         {
             _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
             _runner = runner ?? new PMSDKTableCalibrationRunner();
             _exporter = exporter ?? PMSDKRigProfileExport.Write;
+            _capture = capture;
         }
 
         public CalibrationWizardResult Run(CalibrationInput input)
         {
             if (input == null || string.IsNullOrEmpty(input.OutputPath))
-            {
                 return Fail("Calibration input or OutputPath is missing.");
-            }
 
             LastError = "";
             SetStep(CalibrationWizardStep.ReleasingDevice, "Releasing OAK camera from PMTrack...");
@@ -276,16 +377,24 @@ namespace ViitorX.PMTrack
             PMSDKValidationReport report;
             try
             {
+                CalibrationInput effectiveInput = input;
+                if (_capture != null)
+                {
+                    SetStep(CalibrationWizardStep.Calibrating, "Capturing table depth, markers, and Gray-code correspondences...");
+                    if (!_capture.Capture(input, out effectiveInput, out string capErr))
+                        return Fail("Capture failed: " + capErr, reacquire: true);
+                }
+
                 SetStep(CalibrationWizardStep.Calibrating, "Running table calibration (C1–C3)...");
-                if (!_runner.RunCalibration(input, out profile, out report, out string calErr))
+                if (!_runner.RunCalibration(effectiveInput, out profile, out report, out string calErr))
                     return Fail("Calibration failed: " + calErr, reacquire: true);
 
                 string validationMsg = PMSDKRigProfileExport.Validate(profile);
                 if (!string.IsNullOrEmpty(validationMsg))
                     return Fail("Generated rig profile is invalid: " + validationMsg, reacquire: true);
 
-                SetStep(CalibrationWizardStep.ExportingRig, $"Exporting rig_calibration.json to {input.OutputPath}...");
-                _exporter(input.OutputPath, profile);
+                SetStep(CalibrationWizardStep.ExportingRig, $"Exporting rig_calibration.json to {effectiveInput.OutputPath}...");
+                _exporter(effectiveInput.OutputPath, profile);
 
                 SetStep(CalibrationWizardStep.ReloadingRig, "Re-acquiring camera and reloading rig profile in PMTrack...");
                 if (!_tracker.AcquireDevice(out string acqErr))
@@ -300,7 +409,7 @@ namespace ViitorX.PMTrack
                 {
                     Success = true,
                     FinalStep = CalibrationWizardStep.Completed,
-                    OutputPath = input.OutputPath,
+                    OutputPath = effectiveInput.OutputPath,
                     Profile = profile,
                     ValidationReport = report
                 };

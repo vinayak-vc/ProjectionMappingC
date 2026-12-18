@@ -43,7 +43,6 @@ namespace ViitorX.PMTrack.Tests
         private sealed class FakeCalibrationRunner : IPMTCalibrationRunner
         {
             public bool FailCalibration;
-            public bool ReturnInvalidProfile;
 
             public bool RunCalibration(CalibrationInput input, out PMSDKRigProfile profile, out PMSDKValidationReport report, out string error)
             {
@@ -57,7 +56,7 @@ namespace ViitorX.PMTrack.Tests
 
                 profile = new PMSDKRigProfile
                 {
-                    RigId = ReturnInvalidProfile ? "INVALID ID!" : input.RigId,
+                    RigId = input.RigId,
                     CreatedUtc = "2026-12-18T00:00:00Z",
                     PlayWidthMm = input.PlayWidthMm,
                     PlayHeightMm = input.PlayHeightMm
@@ -106,6 +105,7 @@ namespace ViitorX.PMTrack.Tests
                 Assert.IsTrue(res.Success, res.Error);
                 Assert.AreEqual(CalibrationWizardStep.Completed, res.FinalStep);
                 Assert.IsTrue(File.Exists(outPath), "rig_calibration.json exported");
+                Assert.AreEqual(0, Directory.GetFiles(tempDir, "*.tmp.*").Length, "No temp files left behind");
 
                 CollectionAssert.AreEqual(
                     new[] { "release_device", "acquire_device", "reload_rig" },
@@ -187,15 +187,88 @@ namespace ViitorX.PMTrack.Tests
         }
 
         [Test]
-        public void OscTrackerControl_SendsExpectedCommands()
+        public void OscTrackerControl_ConfirmsReleaseAndAcquireTransitions()
         {
             var sent = new List<string>();
-            var ctrl = new OscTrackerControl(cmd => { sent.Add(cmd); return true; });
+            TrackingState state = TrackingState.Tracking;
+            int polls = 0;
+            double now = 0.0;
 
-            Assert.IsTrue(ctrl.ReleaseDevice(out _));
-            Assert.IsTrue(ctrl.AcquireDevice(out _));
-            Assert.IsTrue(ctrl.ReloadRig(out _));
-            CollectionAssert.AreEqual(new[] { "release_device", "acquire_device", "reload_rig" }, sent);
+            var ctrl = new OscTrackerControl(
+                cmd => { sent.Add(cmd); return true; },
+                getState: () =>
+                {
+                    polls++;
+                    now += 0.1;
+                    if (sent[sent.Count - 1] == "release_device" && polls >= 3) state = TrackingState.Stopped;
+                    if (sent[sent.Count - 1] == "acquire_device" && polls >= 6) state = TrackingState.Tracking;
+                    return state;
+                },
+                clockSeconds: () => now,
+                timeoutSeconds: 5.0,
+                pollSleepMs: 0);
+
+            Assert.IsTrue(ctrl.ReleaseDevice(out string relErr), relErr);
+            Assert.AreEqual(TrackingState.Stopped, state);
+            Assert.IsTrue(ctrl.AcquireDevice(out string acqErr), acqErr);
+            Assert.AreEqual(TrackingState.Tracking, state);
+            CollectionAssert.AreEqual(new[] { "release_device", "acquire_device" }, sent);
+        }
+
+        [Test]
+        public void OscTrackerControl_TimesOutOnReleaseWhenStateStaysTracking()
+        {
+            double now = 0.0;
+            var ctrl = new OscTrackerControl(
+                _ => true,
+                getState: () => { now += 1.0; return TrackingState.Tracking; },
+                clockSeconds: () => now,
+                timeoutSeconds: 5.0,
+                pollSleepMs: 0);
+
+            Assert.IsFalse(ctrl.ReleaseDevice(out string err));
+            StringAssert.Contains("Timed out", err);
+            StringAssert.Contains("release", err);
+        }
+
+        [Test]
+        public void OscTrackerControl_TimesOutOnAcquireWhenStateStaysStopped()
+        {
+            double now = 0.0;
+            var ctrl = new OscTrackerControl(
+                _ => true,
+                getState: () => { now += 1.0; return TrackingState.Stopped; },
+                clockSeconds: () => now,
+                timeoutSeconds: 5.0,
+                pollSleepMs: 0);
+
+            Assert.IsFalse(ctrl.AcquireDevice(out string err));
+            StringAssert.Contains("Timed out", err);
+            StringAssert.Contains("re-acquire", err);
+        }
+
+        [Test]
+        public void OscTrackerControl_ReplaySkipsAcquireWait()
+        {
+            var sent = new List<string>();
+            var ctrl = new OscTrackerControl(
+                cmd => { sent.Add(cmd); return true; },
+                getState: () => TrackingState.ReplayEnded,
+                clockSeconds: () => 0.0,
+                timeoutSeconds: 5.0,
+                isReplayOrSynthetic: true,
+                pollSleepMs: 0);
+
+            Assert.IsTrue(ctrl.AcquireDevice(out string err), err);
+            CollectionAssert.AreEqual(new[] { "acquire_device" }, sent);
+        }
+
+        [Test]
+        public void LiveCaptureStub_ExplainsMissingHostDetector()
+        {
+            var capture = new PMSDKOakCalibrationCapture();
+            Assert.IsFalse(capture.Capture(new CalibrationInput(), out _, out string err));
+            StringAssert.Contains("IPMSDKMarkerDetector", err);
         }
     }
 }

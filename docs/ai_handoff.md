@@ -6,7 +6,7 @@ With the owner's go-ahead, `feat/pmtrack-service` (stacked on skeleton -> core -
 
 ## PMTrack service, full C API, C6 health check (2026-12-18, D-069/D-070, cards M2-10 / M2-11 / M2-13; branch feat/pmtrack-service)
 
-Based on feat/pmtrack-tracking (2be56fb). Commits: 233e691 (M2-13), 35dc450 (M2-10), 01667c1 (M2-11), f873f6f (docs).
+Based on feat/pmtrack-tracking (e9eb0ca). Commits: c3ed269 (M2-13), 7696012 (M2-10), d08fa93 (M2-11), 7cf188d (docs).
 New: `pmt_calib_health_check` + `PMT_STATS_FLAG_CALIB_DRIFT` (anonymous union with `reserved`: layout tests unchanged),
 `RigProfile::cornerMarkersMm`, `TrackerCore::{HealthCheck,ReloadCatalog}`, deviceState 3, `pmtrack/service/` (`PMTrackService.exe`,
 `PMTrackOscDump.exe`, OSC codec, UDP wrapper, protocol, CLI), `pmtrack/README.md`. Tests: ctest 390 (+2 disabled manual helpers), was 356:
@@ -24,7 +24,7 @@ Next recommended: M2-01 live device (then the device-lost watchdog -> deviceStat
 
 ## PMTrack card channel, fusion tracker, synthetic harness (2026-12-18, D-066..D-068, cards M2-07 / M2-09 / M2-14; branch feat/pmtrack-tracking)
 
-Built on feat/pmtrack-perception (3555385). New: `CardChannel` (ArUco 4x4_50 on the IR/mono frame, sub-pixel edge-fit pose on the
+Built on feat/pmtrack-perception (b33fa3e). New: `CardChannel` (ArUco 4x4_50 on the IR/mono frame, sub-pixel edge-fit pose on the
 table plane, +-15 % size check, catalogue mapping, corner markers 46..49 returned separately, full frame every 2nd frame + ROI,
 height-aware plane for cards on books), `TrackManager` + `OneEuro` (association 60 mm / 30 deg, One-Euro, full state machine with
 OCCLUDED / LIFTED / REMOVED; REPLACES `TrackAssigner`, which is deleted), `TrackerCore::ProcessRealPath` (depth + cards per frame,
@@ -54,7 +54,7 @@ health check and the M4 mold fitter; OSC output.
 
 ## PMTrack replay and depth perception (2026-12-18, D-063..D-065, cards M2-03 / M2-04 / M2-05 / M2-06; branch feat/pmtrack-perception)
 
-Built on feat/pmtrack-core (35e5962). New: session format v1 reader/writer + `ReplayFrameSource` (`replayPath` = session folder,
+Built on feat/pmtrack-core (9e1bc8d). New: session format v1 reader/writer + `ReplayFrameSource` (`replayPath` = session folder,
 `?fast,speed=N,loop`; fast = lossless/deterministic) + `SessionRecorder` behind `pmt_record_start/stop`; `DepthChannel` (ray LUT ->
 4 mm height map -> 3-frame median, hole fill, threshold, open/close, components with oriented rectangle and sample-based pose);
 `ClassifyArms`/`OcclusionZone`; `BookFitter` + `IObjectFitter` extension point; `DepthPerception`; placeholder `TrackAssigner`

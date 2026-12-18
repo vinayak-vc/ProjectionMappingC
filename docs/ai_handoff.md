@@ -4,6 +4,12 @@
 
 At the owner's request every commit message was rewritten to remove AI co-author trailers, and the result was force-pushed. Trees, authors and dates are unchanged, but **every commit ID changed**: existing clones must re-clone or `git fetch` + `git reset --hard origin/<branch>`. Commit IDs quoted in these docs were updated; older IDs quoted elsewhere are the pre-rewrite ones. An old-to-new ID map and full pre-rewrite bundles are kept outside the repo on the owner's PC.
 
+## 2026-12-18: CI repair (D-071, PR #14, branch `ci/linux-no-gtk`)
+
+SDK CI was red before the PMTrack merge (Linux: vcpkg `cairo` via opencv4's `gtk` default; macOS: `-mavx2` on arm64). Fixes:
+opencv4 features listed explicitly without `gtk`, `-mavx2` on x86 only, CI `-- -k 0`, POSIX branches of the service socket and
+test process code, sign-conversion fixes. No Linux toolchain on the dev PC: MSVC `/w44365 /w44245 /w44388 /w44389` was used as a
+proxy for `-Wsign-conversion`. Remaining owner action: enable GitHub Pages for the Doxygen deploy.
 
 ## 2026-12-18: PMTrack stack and table calibration merged to main
 

@@ -5,7 +5,47 @@
   "builtin-baseline": "97b19caab97ab0c8d36c93230046c8c45fcd41d0",
   "dependencies": [
     "nlohmann-json",
-    "opencv4"
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "calib3d",
+        {
+          "name": "directml",
+          "platform": "windows & !uwp & !mingw"
+        },
+        "dnn",
+        {
+          "name": "dshow",
+          "platform": "windows & !uwp"
+        },
+        "fs",
+        {
+          "name": "gapi",
+          "platform": "!uwp"
+        },
+        "highgui",
+        "intrinsics",
+        "jpeg",
+        {
+          "name": "msmf",
+          "platform": "windows & !uwp & !mingw"
+        },
+        "png",
+        "quirc",
+        "thread",
+        "tiff",
+        {
+          "name": "v4l",
+          "platform": "linux"
+        },
+        "webp",
+        {
+          "name": "win32ui",
+          "platform": "windows & !uwp"
+        }
+      ]
+    }
   ],
   "features": {
     "tests": {

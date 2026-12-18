@@ -21,6 +21,8 @@ struct StatsReport {
     float perceptionP50Ms = 0, perceptionP95Ms = 0, latencyP50Ms = 0, latencyP95Ms = 0;
     float depthFps = 0, irFps = 0;
     int32_t droppedFrames = 0, deviceState = 0, objectCount = 0;
+    float calibDriftMm = -1.0f; ///< C6 corner-marker drift (mm); < 0 = not measured yet. Filled by TrackerCore.
+    int32_t calibFlags = 0;     ///< PMT_STATS_FLAG_* bits. Filled by TrackerCore.
 };
 
 class StatsCollector {

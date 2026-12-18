@@ -96,6 +96,21 @@ public:
     };
     PerceptionSummary LastPerception() const;
 
+    /** @brief Result of the C6 health check (corner-marker drift vs the rig profile). */
+    struct DriftReport {
+        float driftMm = -1.0f;   ///< Largest distance between a detected and an expected marker centre (mm).
+        int markersUsed = 0;     ///< Corner markers that contributed.
+        bool flagged = false;    ///< driftMm > PMT_CALIB_DRIFT_THRESHOLD_MM.
+    };
+    /**
+     * @brief Compare the corner markers (ids 46..49) detected since the start (mean of the last few
+     *        sightings, none older than 30 s of device time) with rig.table.cornerMarkersMm.
+     *        Updates the stats flag; logs a warning when the drift exceeds the threshold.
+     * @return failure (status PMT_ERROR_CALIBRATION without a rig / expected positions,
+     *         PMT_ERROR_DEVICE while no corner marker has been seen).
+     */
+    Result HealthCheck(DriftReport* out, pmt_status_t* status);
+
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
     StatsReport Stats() const;
     /** @brief See pmt_tracker_copy_debug_image. */
@@ -119,6 +134,8 @@ private:
     void ProcessRealPath(const Frame& f);
     void ProcessPlaceholder(const Frame& f);
     void PublishObjects(const Frame& f);
+    Result EvalDrift(DriftReport* out, pmt_status_t* status) const;
+    void AutoCheckDrift();
 
     pmt_config_t cfg_;
     std::shared_ptr<const RigContext> rig_;
@@ -154,6 +171,18 @@ private:
     PerceptionFrame pframe_;
     mutable std::mutex summaryMutex_;
     PerceptionSummary summary_;
+    // C6 corner-marker memory (guarded by summaryMutex_): last kObs sightings per id 46..49.
+    static constexpr int kObs = 8;
+    struct CornerObs {
+        std::array<Vec2, kObs> pos{};
+        int n = 0, head = 0;
+        int64_t lastTsUs = 0;
+    };
+    std::array<CornerObs, 4> corners_{};
+    int64_t latestCornerTsUs_ = 0;
+    int driftEvery_ = 0;                          ///< Perception thread: frames since the last automatic evaluation.
+    std::atomic<int> driftState_{0};              ///< 0 unknown, 1 ok, 2 drift flagged.
+    std::atomic<float> driftMm_{-1.0f};
 
     mutable std::mutex debugMutex_;
     DebugSet debugPub_, debugScratch_;

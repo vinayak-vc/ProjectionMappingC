@@ -200,6 +200,16 @@ void ParseInto(const json& j, RigProfile* r) {
     r->tableHeightMm = Number(ps[1], "table.playSurfaceMm[1]");
     if (r->tableWidthMm <= 0 || r->tableHeightMm <= 0)
         Fail("table.playSurfaceMm", "dimensions must be > 0");
+    if (auto it = table.find("cornerMarkersMm"); it != table.end()) {
+        if (!it->is_array() || it->size() > 4)
+            Fail("table.cornerMarkersMm", "expected an array of at most 4 [x, y] points (ids 46..49)");
+        for (size_t i = 0; i < it->size(); ++i) {
+            const std::string p = "table.cornerMarkersMm[" + std::to_string(i) + "]";
+            if (!(*it)[i].is_array() || (*it)[i].size() != 2)
+                Fail(p, "expected [x, y]");
+            r->cornerMarkersMm.push_back({Number((*it)[i][0], p + "[0]"), Number((*it)[i][1], p + "[1]")});
+        }
+    }
 
     const json& cams = Require(j, "cameras", "");
     if (!cams.is_object() || cams.empty())

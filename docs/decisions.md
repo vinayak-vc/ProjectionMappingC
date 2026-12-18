@@ -1238,3 +1238,22 @@ is rejected (the depth channel could not see it); a model height more than 2 mm 
 **Consequence:** BT-55 (MoldMatcher) consumes `HeightTemplate` (+ `HeightHistogram`, area and max height for gating); the printed molds'
 STL files must be exported in this convention.
 
+## D-074 2026-12-18 - Mold matcher: gate, NCC sweep, ICP, NCC polish (M4-03)
+
+**Decision:** `MoldFitter` (an `IObjectFitter`, tried before the book fitter when the catalogue has molds with an STL) works on the filtered
+height map. (1) **Gate** per type: footprint area ratio 0.6-1.5, max height within 10 mm, and the **earth-mover distance** of the height
+distributions <= 8 mm. A histogram L1 distance was tried first and is wrong: a flat top on a bin edge flips bins under a 2 mm depth bias.
+(2) **NCC sweep**: zero-mean NCC of the observed patch against the template rotated by theta (5 deg steps over the symmetry period, then +-5 deg at
+0.5 deg around the three best coarse peaks), footprint centroids aligned, NaN cells skipped, cells where neither side is above 8 mm ignored.
+(3) The centroid anchor is only good to about a cell, so (x, y, theta) are refined on the NCC with a shrinking pattern search (3 mm / 1 deg down to
+0.2 mm). (4) **3-DOF ICP** on the observed points above 8 mm against the template's footprint cells (3D nearest neighbour, trimmed at 14 mm,
+closed-form 2D rigid fit) with a free height offset |dz| <= 6 mm for the stereo depth bias. (5) ICP snaps to cell centres and is biased at the sub-cell level, so
+the final pose is **polished on the NCC** (1 mm / 0.5 deg down to 0.05 mm) and the residual RMS and dz are re-measured at that pose. (6) Accept if NCC >= 0.75,
+RMS <= 3 mm and >= 70 % of the observed points found a partner; best score over types and peaks wins. c2/c4 types are searched over their period and
+reported in [0, 360/k). Pose = STL origin and axes (D-073). Confidence = mean of NCC and (1 - RMS/3).
+`IObjectFitter::FitWithMap(blob, HeightMapView)` is the new optional entry point (default forwards to `Fit`); `DepthPerception` passes the view.
+At runtime templates come from the cache or are generated in memory (`TemplateOptions::writeCache = false`); a bad STL only disables that mold (warning).
+**Measured (synthetic asymmetric 80x50x35 mm mold, 1 mm noise, -2 mm bias, 60 random poses):** found 60/60, position error mean 0.26 / max 0.93 mm, angle error mean 0.29 /
+max 1.4 deg, about 6 ms per blob with one type and 20 ms with three. **Not yet measured:** real printed molds, real depth noise and edge behaviour; the plan's 2 mm texture
+accuracy (M4 acceptance) is a real-rig test (BT-57).
+

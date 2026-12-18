@@ -382,6 +382,11 @@ Result LoadOrGenerateTemplate(const ObjectType& type, const TemplateOptions& opt
         rep.warnings.push_back("model height " + std::to_string(t.maxHeightMm) + " mm differs from heightMm " +
                                std::to_string(type.heightMm) + " in object.json");
 
+    if (!opt.writeCache) {
+        rep.regenerated = true;
+        *out = std::move(t);
+        return Result::Ok();
+    }
     // Atomic write: temp file in the same folder, then rename over the old template.
     const std::vector<uint8_t> bytes = SerializeTemplate(t);
     const fs::path tmp = tplPath.string() + ".tmp";

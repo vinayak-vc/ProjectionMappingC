@@ -27,6 +27,7 @@ add_library(pmtrack_core STATIC
     src/Perception/CardChannel.cpp
     src/Perception/DepthChannel.cpp
     src/Perception/DepthPerception.cpp
+    src/Perception/MoldFit.cpp
     src/Pipeline/Frame.cpp
     src/Pipeline/ReplayFrameSource.cpp
     src/Record/Session.cpp
@@ -87,6 +88,7 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/MoldFitTests.cpp
         tests/MoldTemplateTests.cpp
         tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp

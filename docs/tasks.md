@@ -1003,3 +1003,4 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Rig: native undistortion of the OAK rational-14 model through `PMSDKTableCalibration.TryUndistort`
 - [ ] Editor UI / wizard calling C1-C4 (PMTrack calibration wizard, PMArtGen M1)
 - [x] M4-02: STL -> height-map template generator + cache (`MoldTemplate`, `pmtrack_template_gen`, D-073), 19 tests
+- [x] M4-03: `MoldFitter` (gate, NCC sweep, pattern-search refinement, ICP, NCC polish), `IObjectFitter::FitWithMap`, wired into `DepthPerception`, 11 tests (D-074)

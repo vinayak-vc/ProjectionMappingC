@@ -1,5 +1,12 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M4-03 mold matcher (branch feat/m2-01-oak-source, D-074, PMArtGen card BT-55)
+
+**What**: `include/PMTrack/Perception/MoldFit.h`, `pmtrack/src/Perception/MoldFit.cpp`, `IObjectFitter::FitWithMap` + `HeightMapView` (ObjectFit.h), `DepthPerception` builds the mold fitter (first) from the catalogue, `TemplateOptions::writeCache`, tests `MoldFitTests.cpp` (11). ctest 434/434.
+**Measured on synthetic data**: 60/60 poses found, position error mean 0.26 / max 0.93 mm, angle mean 0.29 / max 1.4 deg (1 mm noise, -2 mm bias), 6 to 20 ms per blob.
+**Not verified**: a real printed mold on the rig (needs BT-53 STL + print, BT-57 acceptance), real depth noise at edges, occlusion beyond the 25 % tested, end-to-end through the synthetic depth renderer (it only renders boxes; add a mold primitive there).
+**Next**: M4 acceptance needs a mold and the rig; software side left in M4: none. Possible next: add a mold primitive to the synthetic depth renderer for a pipeline test, then M7-02/M7-03 (kiosk, failure handling).
+
 ## 2026-12-18: M4-02 mold template generator (branch feat/m2-01-oak-source, D-073, PMArtGen card BT-54)
 
 **What**: `include/PMTrack/Catalog/MoldTemplate.h`, `pmtrack/src/Catalog/MoldTemplate.cpp` (binary and ASCII STL loader, top-down rasteriser, template file, cache), tool `pmtrack_template_gen`, `ObjectType::dirPath`, tests `MoldTemplateTests.cpp` (19). ctest 423/423.

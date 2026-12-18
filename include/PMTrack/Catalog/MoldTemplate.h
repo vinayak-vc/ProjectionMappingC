@@ -73,6 +73,7 @@ struct TemplateOptions {
     bool ground = false;       ///< Shift the model so its lowest point is z = 0 instead of rejecting it.
     bool force = false;        ///< Regenerate even if the cache is valid.
     bool checkOnly = false;    ///< Never write: fail if the cache is missing or stale (CI).
+    bool writeCache = true;    ///< false: generate in memory when stale but do not write (read-only installs, runtime).
 };
 
 /** @brief What LoadOrGenerateTemplate did. */

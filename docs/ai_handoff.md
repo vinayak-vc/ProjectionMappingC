@@ -1,5 +1,9 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: PMTrack stack and table calibration merged to main
+
+With the owner's go-ahead, `feat/pmtrack-service` (stacked on skeleton -> core -> perception -> tracking) and `feat/calib-table` were merged into `main` and pushed. The sections below describe each branch's work; read them as history of what is now on main. Next: M3-02 `com.viitorx.pmtrack` Unity package + P/Invoke, the in-process source (PMArtGen BT-42), and M2-01 OakFrameSource after the DepthAI decision (PMArtGen BT-23).
+
 ## PMTrack service, full C API, C6 health check (2026-12-18, D-069/D-070, cards M2-10 / M2-11 / M2-13; branch feat/pmtrack-service)
 
 Based on feat/pmtrack-tracking (2be56fb). Commits: 233e691 (M2-13), 35dc450 (M2-10), 01667c1 (M2-11), f873f6f (docs).
@@ -109,6 +113,17 @@ Build note: use MSVC toolset 14.44 (`vcvars64.bat -vcvars_ver=14.44`); the older
 (`__std_search_1`, same cause as the HoloTrack harness note). Not pushed; CI unverified.
 Next recommended: M2-02 - perception thread, 3-slot frame ring, double-buffered atomic Snapshot behind
 `pmt_tracker_get_objects`/`latest_seq`/`get_stats`, with a replay/synthetic frame source so it is testable without a camera.
+
+## Table calibration C1-C4 for PMArtGen (2026-12-18, D-062)
+
+Branch `feat/calib-table` (from main). New `Runtime/Calibration/Table/*` (PMSDKRigMath, PMSDKPlanarPose, PMSDKTableFrame = C1,
+PMSDKTablePose = C2, PMSDKTableValidation = C3, PMSDKRigProfile/Export + PMSDKJson = C4, PMSDKTableCalibration = native
+undistort glue) and tests `PMSDKTableCalibrationTests` + `PMSDKSyntheticRig` + `PMSDKJsonSchemaCheck` + `TestData/rig.schema.json`
+(copy of the PMArtGen schema). Synthetic only; the rig is not mounted. Conventions are in D-062 (T_a_b = a -> b, table
++Z up, OpenCV frames, y-down pixels, raster y-up converted only in `PMSDKPinhole`). Note: planar data cannot reveal a y-flip
+(reprojection stays 0); only C3 validation catches it. Tests run in a standalone harness project (`C:/Unity/PMSDK_CalibHarness`,
+not committed; the old tests there fail on DllNotFoundException for the native plugin, the new ones do not need it).
+Next: marker detector, rig run of C1-C4, wizard UI. Files: see `git diff main --stat`.
 
 ## Learned projector lens, hole filling, probe fix (2026-11-18, D-059)
 

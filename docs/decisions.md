@@ -1014,6 +1014,38 @@ independent DLL with no link to `pmsdk` and no OpenCV/DepthAI yet.
 **Consequences:** the C# binding must add the new functions in the same release; the readability map is computed from the
 camera model and must be re-calibrated with the measured S1 data later (plan C5).
 
+## D-062 2026-12-18 - Table calibration C1-C4 for PMArtGen (table frame, projector pose, validation, rig export)
+
+**Context:** PMArtGen (top-down projector + camera over a pool table) needs the projector and camera in a common table
+frame, to about 2 mm. The existing projector calibration (D-052..D-059) works in the camera frame with a self-calibrated
+or fixed lens and a depth-median scale (~3 % off on hardware, D-053). Plan: PMArtGen `docs/02_Implementation_Plan.md` 3.4.
+**Decisions:**
+1. New code under `Runtime/Calibration/Table/`, double precision (`PMSDKRigMath.cs`: `PMSDKRigPose`, `PMSDKPinhole`,
+   Horn absolute orientation, Jacobi eigen). The float-based existing classes are untouched.
+2. Conventions: `T_a_b` maps FROM a INTO b (`p_b = T_a_b * p_a`), row-major 4x4, mm. Table frame T: origin at the play
+   surface centre, +X to the A end, +Y across, +Z up (right-handed). Camera and projector frames OpenCV (+X right, +Y down,
+   +Z forward), pixels top-left. The SDK raster (0..1, y UP) is converted in exactly one place
+   (`PMSDKPinhole.RasterToPixel / PixelToRaster`, v = (1 - ry) H); a pose built with the y flip missing is caught by C3.
+   Pixel centres: camera pixel index = coordinate (OpenCV), projector (p + 0.5), as in the existing calibration.
+3. C1 `PMSDKTableFrame`: RANSAC plane (depth or triangulated points) for the normal; marker rays on the plane; METRIC SCALE =
+   ratio of operator-measured to camera-derived marker distances (never the depth median); Horn fit of the markers gives
+   `T_cam_table`. A mirrored marker list (camera below the table) is refused. A depth-free PnP-from-markers path exists as
+   cross-check/fallback. Marker detection is a hook (`IPMSDKMarkerDetector`): the native core has no ArUco.
+4. C2 `PMSDKTablePose` + `PMSDKPlanarPose`: camera ray x table plane -> planar 3D points <-> projector pixels; RANSAC over
+   normalised-DLT homography poses (decomposed with K), then analytic-Jacobian Levenberg-Marquardt with the lens FIXED. The
+   fine Gray-code bits can be skipped (`BuildCorrespondences`: contrast gate, cell centre). Reprojection RMS is reported as 2D
+   RMS (`ReprojRmsPx`, used in the rig JSON) and per axis (`/ sqrt 2`).
+5. C3 `PMSDKTableValidation`: 5 x 3 grid (100 mm margin) plus optional step points at their height (landing is intersected with
+   the plane Z = target Z). Report: median / max, PASS iff nothing missing, median <= 2 mm, max <= 3 mm; JSON + PNG.
+6. C4 `PMSDKRigProfile` / `PMSDKRigProfileExport`: `rig_calibration.json`, schema `pmartgen.rig/1`, own minimal JSON
+   (`PMSDKJson`, round-trip double format) because JsonUtility cannot do nested arrays and the package has no JSON
+   dependency. Reload reproduces matrices bit for bit. Tests validate against a copy of `rig.schema.json`
+   (`Tests/Editor/TestData`) with a small schema checker.
+**Verified:** synthetic rig mirroring `sim-pooltable-8ft` (27 EditMode tests, `PMSDKTableCalibrationTests`).
+**NOT verified:** everything on hardware: real depth, ArUco centres, Gray-code decode quality, native undistortion of the
+OAK rational-14 model (`PMSDKTableCalibration.TryUndistort` wraps the existing native call; untested here), crosshair detection.
+**Numbering:** renumbered from D-061 to D-062 (2026-12-18): D-060 = PMTrack skeleton, D-061 = PMTrack core (branch feat/pmtrack-core).
+
 ## D-063 2026-12-18 - PMTrack links OpenCV (core, imgproc) and zlib into pmtrack_core
 
 **Context:** the depth channel needs morphology, connected components, convex hull / minimum-area rectangle and a distance

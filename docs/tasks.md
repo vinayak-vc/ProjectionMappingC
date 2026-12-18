@@ -1003,7 +1003,7 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Rig: native undistortion of the OAK rational-14 model through `PMSDKTableCalibration.TryUndistort`
 - [ ] Editor UI / wizard calling C1-C4 (PMTrack calibration wizard, PMArtGen M1)
 
-## CI build fixes (2026-12-18, D-071, branch ci/linux-no-gtk, PR #14)
+## CI build fixes (2026-12-18, D-071, branch ci/linux-no-gtk, PR #15)
 - [x] opencv4 without `gtk` on Linux (cairo build failure on the runners)
 - [x] `-mavx2` only on x86 (arm64 macOS runners)
 - [x] CI keep-going builds (`-- -k 0`)

@@ -2,14 +2,24 @@
  * @file TrackerAPI.h
  * @brief PMTrackSDK C-API — tabletop object tracker (OAK camera to tracked objects).
  *
- * STATUS: version, error reporting, configuration, handle lifetime, rig profile + catalogue loading,
- * the synthetic frame source ("synthetic:" replayPath), perception thread, snapshots, stats, debug
- * images, logging, session replay (any other @c replayPath is a session folder) and session
- * recording are functional. The live OAK device (M2-01) is not yet implemented.
+ * STATUS (API v1 complete, M2-10): every function of docs/06_Interfaces_v1.md section 2 exists and works:
+ * version, error reporting, configuration, handle lifetime, rig profile + catalogue loading, the
+ * synthetic frame source ("synthetic:" replayPath), session replay (any other @c replayPath is a session
+ * folder), perception (cards + books -> tracked objects), snapshots, stats (+ extended), debug images,
+ * session recording, rig reload, the C6 health check and logging. The live OAK device (M2-01) is not yet
+ * implemented: an empty @c replayPath fails with PMT_ERROR_DEVICE at pmt_tracker_start.
  *
- * All functions validate their arguments and never throw across the boundary; failures return a
- * non-zero @ref pmt_status_t (or null) and set a per-thread message retrievable via
- * @ref pmt_get_last_error.
+ * Conventions
+ *  - All functions validate their arguments and never throw across the boundary; failures return a
+ *    non-zero @ref pmt_status_t (or null) and set a per-thread message retrievable via
+ *    @ref pmt_get_last_error (valid until the next failing call on the same thread).
+ *  - Thread-safety: functions may be called from any thread on the same handle. Lifecycle calls
+ *    (start/stop/reload_rig/record_*) are serialised internally; readers (objects, stats, images, seq,
+ *    health check) never block the perception thread for more than a copy. Do not call any function on a
+ *    handle concurrently with pmt_tracker_destroy.
+ *  - Units: millimetres, table frame, degrees counter-clockwise seen from above (docs/06 section 1).
+ *  - Strings are UTF-8 in fixed arrays, always NUL-terminated.
+ *  - Additions only: layouts of the POD structs are frozen (pinned by pmtrack/tests/LayoutTests.cpp).
  */
 #pragma once
 
@@ -19,10 +29,17 @@
 extern "C" {
 #endif
 
-/** @brief Module version (semantic). Any pointer may be null. */
+/**
+ * @brief Module version (semantic, independent of the PMSDK version).
+ * @param major,minor,patch Receive the version components; any of them may be null.
+ */
 PMTRACK_API void pmt_get_version(int* major, int* minor, int* patch);
 
-/** @brief Message for the most recent failing call on this thread (never null; may be empty). */
+/**
+ * @brief Message for the most recent failing call on this thread.
+ * @return Never null (empty if nothing failed yet). The pointer stays valid until the next failing
+ *         call on the same thread; copy it if you need it longer.
+ */
 PMTRACK_API const char* pmt_get_last_error(void);
 
 /** @brief Fill @p cfg with defaults (empty paths, OSC 127.0.0.1:9100). Null is ignored. */
@@ -36,7 +53,7 @@ PMTRACK_API void pmt_config_default(pmt_config_t* cfg);
  */
 PMTRACK_API pmt_tracker_t* pmt_tracker_create(const pmt_config_t* cfg);
 
-/** @brief Destroy a tracker. Null is ignored. */
+/** @brief Destroy a tracker: stops it first (joins the threads, finishes a recording). Null is ignored. */
 PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
 
 /**
@@ -50,10 +67,18 @@ PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
  */
 PMTRACK_API pmt_status_t pmt_tracker_start(pmt_tracker_t* t);
 
-/** @brief Stop capture and perception (joins threads) and publish an empty snapshot. Idempotent. */
+/**
+ * @brief Stop capture and perception (joins threads), finish a running recording and publish an empty snapshot.
+ *        Idempotent. Used by the service for the OSC command @c release_device (frees the camera).
+ * @return PMT_OK, or PMT_ERROR_INVALID_HANDLE.
+ */
 PMTRACK_API pmt_status_t pmt_tracker_stop(pmt_tracker_t* t);
 
-/** @brief Sequence number of the latest snapshot (0 = none yet, or null handle). */
+/**
+ * @brief Sequence number of the latest snapshot: cheap change detector for pollers (read the objects
+ *        only when it moved). Monotonic across stop/start of the same handle.
+ * @return 0 if no snapshot was published yet or the handle is null.
+ */
 PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t);
 
 /**
@@ -66,10 +91,17 @@ PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t);
 PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t* out, int32_t capacity,
                                                  int32_t* outCount, int64_t* outSeq);
 
-/** @brief Copy the current statistics into @p out (required). Thread-safe. */
+/**
+ * @brief Copy the current statistics (fps, perception time and latency medians, drops, device state).
+ * @param out Destination (required). Thread-safe. deviceState: 0 stopped/not started, 1 running, 2 replay ended.
+ */
 PMTRACK_API pmt_status_t pmt_tracker_get_stats(pmt_tracker_t* t, pmt_stats_t* out);
 
-/** @brief Extended statistics (percentiles, object count) into @p out (required). Thread-safe. */
+/**
+ * @brief Extended statistics (percentiles over the last 256 frames, object count, health flags).
+ * @param out Destination (required). @c out->flags carries @ref PMT_STATS_FLAG_CALIB_DRIFT once the C6
+ *            health check measured drift above @ref PMT_CALIB_DRIFT_THRESHOLD_MM. Thread-safe.
+ */
 PMTRACK_API pmt_status_t pmt_tracker_get_stats_ex(pmt_tracker_t* t, pmt_stats_ex_t* out);
 
 /**

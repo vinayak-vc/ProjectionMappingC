@@ -1141,3 +1141,29 @@ lens projection, 1.0 px at the far edge). Tests run in normal CI (ctest, ~20 s o
 **Not covered:** calibration error (the same lens model renders and inverts), rolling-shutter/motion blur, real IR flood
 pattern and reflections, real depth noise structure (Gaussian + random dropouts only), printed-tile quiet-zone variation.
 Molds (M4) plug in by adding a `Kind` and a depth box/height-map primitive.
+
+## D-069 2026-12-18 - PMTrack C API v1 complete; C6 health check design (M2-10, M2-13)
+
+**Decision:** (1) All functions of docs/06 section 2 exist and are covered by behavioural tests; additions: `pmt_calib_health_check`,
+`PMT_CALIB_DRIFT_THRESHOLD_MM` (2 mm), `PMT_STATS_FLAG_CALIB_DRIFT`. The frozen layouts are unchanged: the 4 bytes at offset 60 of
+`pmt_stats_ex_t` are an anonymous union of `reserved` (v1 name) and `flags`, so the layout test is untouched; `pmt_stats_t` has no spare
+field and carries no flag. (2) `rig.table.cornerMarkersMm` (optional, schema field already existed) is parsed into
+`RigProfile::cornerMarkersMm`, entry i = marker id 46+i. (3) The drift is the maximum distance between the mean of the last 8 sightings
+of each marker (none older than 30 s device time) and its expected centre. It is evaluated automatically on the first sighting and about
+once a second, and on demand (`pmt_calib_health_check`, OSC `health`); a transition to > 2 mm logs a warning and sets the flag.
+Not measurable (no rig / no expected positions: PMT_ERROR_CALIBRATION; no marker seen yet: PMT_ERROR_DEVICE). (4) `deviceState` 3 = device
+lost / source failure (`IFrameSource::Failed()`); the live watchdog comes with M2-01.
+**Consequence:** a rigid shift of the whole table frame is detected; a pure scale error shows as drift too, but the check cannot tell them apart.
+
+## D-070 2026-12-18 - PMTrackService: OSC codec, security model, protocol details (M2-11)
+
+**Decision:** (1) Own OSC 1.0 codec (i, h, f, s, bundles, time tags), strict and bounded (no unknown tags, NUL padding enforced,
+nesting <= 4, <= 64 messages, <= 1400 B), fuzzed with 12k random/mutated packets plus 3k hostile datagrams against a live service.
+(2) Security: loopback-only sockets by default; remote needs `--allow-remote` + `--allow-ip`; source filtering on input; IPv4
+literals only (no DNS); command whitelist, 20 commands/s, no command carries a path. (3) Split bundles: every bundle repeats `/pm/v1/frame`
+with the same seq/timestamp and the TOTAL objectCount (tech lead decision; the frozen tags have no part index); receivers complete a
+snapshot by counting distinct trackIds. (4) The service links `pmtrack_core` and uses the snapshot observer, so each snapshot is
+sent from the perception thread as one bundle (no polling). (5) Additions to docs/06 (to be recorded there by the owner of that file):
+`/pm/v1/health f i`, command `acquire_device`, deviceState 3. The 1 Hz stats message is the heartbeat.
+(6) `release_device` for a replay stops it (restart = from the beginning), after sending an empty frame. (7) `TrackerCore` catalogue is a
+shared_ptr with a generation counter so `reload_catalog` rebuilds the perception path on the next frame (tracks restart).

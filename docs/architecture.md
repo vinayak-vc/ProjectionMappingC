@@ -221,3 +221,15 @@ markers, OSC output, `CalibrationAPI.h`, the service and the C# binding.
 
 **Build/CI.** `cmake --preset <p> -DPMTRACK_BUILD=ON`; tests `pmtrack_tests` run in the normal `ctest`. CI configures
 the matrix with `-DPMTRACK_BUILD=ON`.
+
+## PMTrack service, full C API, C6 health check (M2-10, M2-11, M2-13; 2026-12-18, D-069/D-070; branch feat/pmtrack-service)
+
+`pmtrack/service/` builds `pmtrack_service_lib` (static: `Osc` codec, `Net` UDP wrapper (Winsock2 / POSIX), `Protocol` v1 message
+builders + parsers, `ServiceConfig` CLI/security/exit codes, `Service` run loop), `PMTrackService.exe` and `PMTrackOscDump.exe`.
+`Service::Run` loads rig + catalogue into a `TrackerCore`, installs the snapshot observer (one OSC bundle per snapshot, sent from
+the perception thread), starts the source and then loops on the command socket (20 ms poll) with the timers hello 5 s, stats +
+health 1 Hz. C6: `TrackerCore` keeps the last 8 corner-marker sightings (ids 46..49) and compares their mean with
+`RigProfile::cornerMarkersMm` (`HealthCheck`, `AutoCheckDrift` about 1/s in the perception thread); `pmt_stats_ex_t::flags` bit 0 =
+drift above 2 mm. User docs: `pmtrack/README.md` (API overview, thread-safety, errors, service, exit codes). Tests:
+`OscTests` (codec, protocol, bundle sizes, 12k fuzz), `ServiceTests` (CLI, security, exit codes, in-process and child-process
+end-to-end over UDP against scenario ground truth, commands, validation, hostile datagrams), `HealthTests`, `ApiFullTests`.

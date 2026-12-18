@@ -1,0 +1,18 @@
+{
+  "name": "com.viitorx.pmtrack",
+  "version": "0.1.0",
+  "displayName": "ViitorX PMTrack SDK",
+  "description": "Tabletop object tracking (cards, books, 3D molds) for Unity via PMTrackSDK C API or OSC.",
+  "unity": "6000.3",
+  "keywords": [
+    "tracking",
+    "projection mapping",
+    "tabletop",
+    "oak-d",
+    "pmtrack",
+    "viitorx"
+  ],
+  "author": {
+    "name": "ViitorX"
+  }
+}

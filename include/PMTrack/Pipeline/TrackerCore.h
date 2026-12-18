@@ -23,6 +23,7 @@
 #include "PMTrack/Catalog/Catalog.h"
 #include "PMTrack/Perception/DepthPerception.h"
 #include "PMTrack/Perception/CardChannel.h"
+#include "PMTrack/Perception/SilhouetteChannel.h"
 #include "PMTrack/Pipeline/FrameRing.h"
 #include "PMTrack/Pipeline/HealthMonitor.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
@@ -119,6 +120,16 @@ public:
     StatsReport Stats() const;
     /** @brief Thresholds of the health flags (LowDepth, Overload); call before Start(). Tests and tools only. */
     void SetHealthConfig(const HealthConfig& cfg) { health_.Configure(cfg); }
+    /** @brief Depth tunables used when the depth path is (re)built; call before Start(). Service and tools. */
+    void SetDepthConfig(const DepthConfig& cfg) { depthCfg_ = cfg; }
+    /**
+     * @brief Camera-image detection of generic objects (SilhouetteChannel); call before Start(). When enabled
+     *        and the catalogue holds cfg.typeId, its candidates replace the depth ones of that type.
+     */
+    void SetSilhouette(bool enabled, const SilhouetteConfig& cfg = {}) {
+        silEnabled_ = enabled;
+        silCfg_ = cfg;
+    }
     /** @brief Frames whose glyph detection was skipped because perception was overloaded (this run). */
     int64_t cardFramesSkipped() const noexcept { return cardFramesSkipped_.load(); }
     /** @brief See pmt_tracker_copy_debug_image. */
@@ -177,6 +188,11 @@ private:
     std::shared_ptr<const RigContext> percRig_;
     bool percFailedLogged_ = false;
     std::unique_ptr<CardChannel> cards_;
+    bool silEnabled_ = false;                    ///< See SetSilhouette.
+    SilhouetteConfig silCfg_;
+    std::unique_ptr<SilhouetteChannel> sil_;
+    std::vector<ObjectCandidate> silCands_, fusedCands_;
+    int silStaleFrames_ = 1000;                  ///< Frames since silCands_ came from an IR image.
     TrackManager tracker_;
     CardFrame cframe_;
     std::map<int, int> trackStates_;
@@ -195,6 +211,7 @@ private:
     int driftEvery_ = 0;                          ///< Perception thread: frames since the last automatic evaluation.
     std::atomic<int> driftState_{0};              ///< 0 unknown, 1 ok, 2 drift flagged.
     std::atomic<float> driftMm_{-1.0f};
+    DepthConfig depthCfg_;                        ///< See SetDepthConfig.
     HealthMonitor health_;                        ///< LowDepth / Overload flags (perception thread writes).
     std::atomic<int64_t> cardFramesSkipped_{0};   ///< Frames whose glyph detection was skipped under overload.
 

@@ -24,6 +24,8 @@ add_library(pmtrack_core STATIC
     src/Device/OakFrameSource.cpp
     src/Perception/ArmFilter.cpp
     src/Perception/BookFit.cpp
+    src/Perception/GenericFit.cpp
+    src/Perception/SilhouetteChannel.cpp
     src/Perception/CardChannel.cpp
     src/Perception/DepthChannel.cpp
     src/Perception/DepthPerception.cpp
@@ -90,6 +92,7 @@ if(PMSDK_BUILD_TESTS)
         tests/HealthTests.cpp
         tests/FaultTests.cpp
         tests/MoldFitTests.cpp
+        tests/SilhouetteTests.cpp
         tests/MoldTemplateTests.cpp
         tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp

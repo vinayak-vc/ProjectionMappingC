@@ -35,6 +35,11 @@ Result DepthPerception::Create(const TableFrame& frame, const std::vector<Vec2>&
                 log::Warn(w);
     }
     p->fitters_.push_back(std::make_unique<BookFitter>(p->cfg_.book));
+    // Catch-all last, opt-in by catalogue entry (object.generic): anything solid that no class took.
+    bool hasGeneric = false;
+    GenericConfig generic = GenericConfig::FromCatalog(catalog, &hasGeneric);
+    if (hasGeneric)
+        p->fitters_.push_back(std::make_unique<GenericFitter>(generic));
     *out = std::move(p);
     return Result::Ok();
 }

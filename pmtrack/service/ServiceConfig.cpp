@@ -32,6 +32,12 @@ std::string UsageText() {
         "  --verbose                  debug logging (every track state transition)\n"
         "  --exit-when-done           exit 0 when a replay (without --loop) has ended\n"
         "  --max-seconds <n>          exit 0 after n seconds (demo/test aid)\n"
+        "  --bg-frames <n>            learn the EMPTY table's depth over n frames at start and subtract it\n"
+        "                             (cancels a static surface bias under projection; keep the table clear)\n"
+        "  --depth-threshold <mm>     height above the table that counts as an object (default 8)\n"
+        "  --silhouette               detect object.generic as dark shapes against the projection in the IR\n"
+        "                             image (for surfaces where depth fails under projector light)\n"
+        "  --silhouette-dark <pct>    dark threshold, % of the local brightness (default 40)\n"
         "security (both sockets are loopback-only unless allowed):\n"
         "  --allow-remote             permit a non-loopback --osc-out target / --osc-in bind address ...\n"
         "  --allow-ip <ip>[,<ip>]     ... which then must be in this allowlist (repeatable). Datagrams from\n"
@@ -82,9 +88,11 @@ ParseOutcome ParseArgs(int argc, const char* const* argv, ServiceOptions* o, std
         else if (a == "--verbose") o->debugLog = true;
         else if (a == "--allow-remote") o->allowRemote = true;
         else if (a == "--exit-when-done") o->exitWhenDone = true;
+        else if (a == "--silhouette") o->silhouette = true;
         else if (a == "--rig" || a == "--catalog" || a == "--replay" || a == "--record" || a == "--log-dir" ||
                  a == "--osc-out" || a == "--osc-in" || a == "--allow-ip" || a == "--max-seconds" ||
-                 a == "--hello-interval-ms" || a == "--stats-interval-ms") {
+                 a == "--hello-interval-ms" || a == "--stats-interval-ms" || a == "--bg-frames" ||
+                 a == "--depth-threshold" || a == "--silhouette-dark") {
             if (!value(&v))
                 return fail(a + " needs a value");
             if (v.empty())
@@ -114,6 +122,21 @@ ParseOutcome ParseArgs(int argc, const char* const* argv, ServiceOptions* o, std
                         return fail("--allow-ip: not an IPv4 address: '" + ip + "'");
                     o->allowIps.push_back(ip);
                 }
+            } else if (a == "--bg-frames") {
+                long n;
+                if (!ParseInt(v, 0, 10000, &n))
+                    return fail("--bg-frames: expected 0..10000");
+                o->bgFrames = static_cast<int>(n);
+            } else if (a == "--silhouette-dark") {
+                long n;
+                if (!ParseInt(v, 5, 95, &n))
+                    return fail("--silhouette-dark: expected 5..95 (% of the local brightness)");
+                o->silhouetteDarkPct = static_cast<int>(n);
+            } else if (a == "--depth-threshold") {
+                long n;
+                if (!ParseInt(v, 3, 100, &n))
+                    return fail("--depth-threshold: expected 3..100 (mm)");
+                o->depthThresholdMm = static_cast<double>(n);
             } else if (a == "--max-seconds") {
                 long n;
                 if (!ParseInt(v, 1, 86400 * 30, &n))

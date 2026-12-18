@@ -1,5 +1,12 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: bench rig test, generic objects and silhouette detection (branch feat/m2-01-oak-source, D-076)
+
+**What**: `GenericFit.h/.cpp` (`object.generic` catch-all fitter), empty-table depth reference in `DepthChannel` (`backgroundFrames`, `LearningBackground`, `RelearnBackground`), `SilhouetteChannel.h/.cpp` (dark objects in the IR image) wired in `TrackerCore` (`SetDepthConfig`, `SetSilhouette`), service flags `--bg-frames`, `--depth-threshold`, `--silhouette`, `--silhouette-dark`; tests `pmtrack/tests/SilhouetteTests.cpp`.
+**Run (bench)**: `PMTrackService --rig <PMArtGen>/config/rigs/bench-quick/rig_calibration.json --catalog <PMArtGen>/content/objects --replay "oak:exp=1000,iso=100" --bg-frames 45 --silhouette` (start it while the experience is already projecting and the table is empty).
+**Verified**: ctest 449/449; live bench as in D-076.
+**Open**: the T_cam_table / T_proj_table direction mismatch (D-076 point 4) needs an owner decision; depth under projection needs an IR-pass filter or a matte surface (books, molds); plugin could wait briefly for the matching IR frame.
+
 ## 2026-12-18: M7-02 / M7-03 service side (branch feat/m2-01-oak-source, D-075, PMArtGen cards BT-68 / BT-69)
 
 **What**: `include/PMTrack/Pipeline/HealthMonitor.h` (low-depth and overload flags), `DepthChannel::ValidCellRatio`, TrackerCore wiring (glyph detection every second frame under overload, flags in stats), OSC `/pm/v1/status i`, tests `FaultTests.cpp` + overload tests in `ServiceTests.cpp`; kiosk supervisor `pmtrack/tools/kiosk` (README, sample config, installer for a per-user logon task, self-test).

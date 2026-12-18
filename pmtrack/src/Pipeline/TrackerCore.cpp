@@ -359,7 +359,9 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
     const int gen = catalogGen_.load();
     std::shared_ptr<const Catalog> catalogue = catalog();
     const int64_t t0 = SteadyNowUs();
-    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalogue.get(), {}, &p);
+    DepthPerceptionConfig pc;
+    pc.depth = depthCfg_;
+    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalogue.get(), pc, &p);
     if (!r) {
         if (!percFailedLogged_ && log::Enabled(pmsdk::LogLevel::Error))
             log::Error("depth path unavailable: " + r.message);
@@ -375,6 +377,20 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
         Result cr = CardChannel::Create(rig->frame, catalogue.get(), {}, &cards_);
         if (!cr && log::Enabled(pmsdk::LogLevel::Warn))
             log::Warn("card channel unavailable: " + cr.message);
+    }
+    sil_.reset();
+    silCands_.clear();
+    silStaleFrames_ = 1000;
+    if (silEnabled_) {
+        if (catalogue == nullptr || catalogue->FindType(silCfg_.typeId) == nullptr) {
+            if (log::Enabled(pmsdk::LogLevel::Warn))
+                log::Warn("silhouette channel off: the catalogue has no '" + silCfg_.typeId + "' type");
+        } else if (Result sr = SilhouetteChannel::Create(rig->frame, rig->profile.playArea, silCfg_, &sil_); !sr) {
+            if (log::Enabled(pmsdk::LogLevel::Warn))
+                log::Warn("silhouette channel unavailable: " + sr.message);
+        } else if (log::Enabled(pmsdk::LogLevel::Info)) {
+            log::Info("silhouette channel on: dark objects in the IR image become '" + silCfg_.typeId + "'");
+        }
     }
     tracker_.Reset();
     trackStates_.clear();
@@ -503,9 +519,31 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     }
     if (cardsRan)
         AutoCheckDrift();
-    objectCount_ = tracker_.Update(depthRan ? pframe_.candidates : kNoCands, depthRan,
+    // Silhouette channel: its generic objects replace the depth ones of the same type (depth classes stay).
+    const std::vector<ObjectCandidate>* depthCands = depthRan ? &pframe_.candidates : &kNoCands;
+    bool silRan = false;
+    if (sil_ && f.hasIr && sil_->Process(f.ir.data(), f.width, f.height, &silCands_)) {
+        silRan = true;
+        silStaleFrames_ = 0;
+    } else if (sil_ && depthRan && ++silStaleFrames_ <= 3) {
+        // The live source pairs IR with depth only when it has already arrived, so some frames carry depth only:
+        // reuse the latest silhouette result for a few frames instead of reporting the objects gone.
+        silRan = true;
+    }
+    if (silRan) {
+        fusedCands_.clear();
+        if (depthRan)
+            for (const ObjectCandidate& c : pframe_.candidates)
+                if (c.typeId != silCfg_.typeId)
+                    fusedCands_.push_back(c);
+        fusedCands_.insert(fusedCands_.end(), silCands_.begin(), silCands_.end());
+        depthCands = &fusedCands_;
+    }
+    objectCount_ = tracker_.Update(*depthCands, depthRan || silRan,
                                    cardsRan ? cframe_.cards : kNoCands, cardsRan,
-                                   depthRan ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
+                                   // Silhouette mode is for surfaces where depth fails, so its arm zones are noise
+                                   // (hands are dark and come out of the silhouette channel anyway).
+                                   (depthRan && !silRan) ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
                                    static_cast<int>(objects_.size()));
     if (health_.ShouldEvaluate(runFrames_)) {
         const StatsReport hr = stats_.Report(SteadyNowUs());

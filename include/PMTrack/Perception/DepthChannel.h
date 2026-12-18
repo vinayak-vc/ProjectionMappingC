@@ -47,6 +47,12 @@ struct DepthConfig {
     double borderMarginMm = 8.0;     ///< A blob within this distance of the play-area edge touches the border.
     uint16_t minDepthMm = 150;       ///< Depth outside [min, max] is invalid.
     uint16_t maxDepthMm = 6000;
+    /// Empty-table reference (0 = off): the first N frames after Create() are averaged per cell and that
+    /// height is subtracted from every later frame, cancelling a static depth bias of the surface (a
+    /// translucent or glossy top under projector light reads several mm off and in bands). No blobs are
+    /// reported while learning; the table must be empty then. Cells seen in fewer than half of the
+    /// learning frames keep the plain plane height.
+    int backgroundFrames = 0;
 };
 
 /** @brief One connected component above the threshold. */
@@ -97,8 +103,13 @@ public:
     static Result Create(const TableFrame& frame, const std::vector<Vec2>& playArea,
                          const DepthConfig& cfg, std::unique_ptr<DepthChannel>* out);
 
-    /** @brief Forget the temporal history (call when a stream restarts). */
+    /** @brief Forget the temporal history (call when a stream restarts). A learned background is kept. */
     void Reset();
+
+    /** @brief True while the empty-table reference is still being learned (see DepthConfig::backgroundFrames). */
+    bool LearningBackground() const noexcept;
+    /** @brief Drop the learned reference and learn it again from the next frames (no-op when disabled). */
+    void RelearnBackground();
 
     /**
      * @brief Process one depth frame (uint16 mm, 0 = invalid), row-major w x h.

@@ -1274,3 +1274,28 @@ PMTrackService: ready detection, restart 1 s after a kill, fatal stop on a corru
 **Not done:** the Unity side of plan 8 (app shows "tracking restarting" / low-depth / overload banners and keeps the last state), a cold-boot
 test on the kiosk PC, and the 8-hour soak (M7-05). The installer was not run on this PC (it registers a logon task; owner action).
 
+
+## D-076 2026-12-18 - Bench findings: depth under projection, generic objects, silhouette channel, T_cam_table convention
+
+**Context:** first test on a real bench rig (OAK-D Pro W about 0.93 m above a white, translucent desk top; SMX projector at 1280x720
+with keystone; Unity Liquid on top). Depth on the lit table was unusable: the projector light swamps the IR dot pattern (the stereo
+cameras see visible light) and the surface biases stereo, so the empty table read as 10-20 mm stripes and patches that drift with the
+projected content; with the projector dark the same table fitted a plane to 2 mm.
+
+**Decision (all opt-in; defaults unchanged):** (1) **`GenericFitter`**, last in the depth fitter list and only when the catalogue holds
+`object.generic` (class book): any solid non-arm blob no class took becomes a candidate (rectangle pose, min area 2000 mm2). (2) **Empty-table
+reference** in `DepthChannel` (`DepthConfig::backgroundFrames`, service `--bg-frames n`): the first n frames are averaged per cell and
+subtracted from later ones, cancelling a static surface bias; no blobs while learning; kept across `Reset()`; `RelearnBackground()`.
+Service `--depth-threshold mm` too. (3) **`SilhouetteChannel`** (service `--silhouette`, `--silhouette-dark pct`): objects as dark shapes
+against the projection in the IR image (median 5 removes the dots; local brightness by max filter; dark below 40 % of it; table grid through a
+pixel LUT on the plane z = 0; pieces within 16 mm grouped; area 1500..150000 mm2). Its `object.generic` candidates replace the depth ones of
+that type, depth arm zones are ignored in this mode, and frames that carry depth but no IR (the plugin pairs IR only when it has already
+arrived) reuse the last result for up to 3 frames. Limits: needs bright content around objects, light objects are missed, hands are objects,
+tall objects show parallax. (4) **Rig transform convention: OPEN.** docs (PMArtGen docs/06, rig.schema.json, D-061 text) define T_a_b as
+a -> b, so T_cam_table is the camera pose. `pmt::TableFrame`, the SDK C# calibration (`PMSDKTableFrame`, `PMSDKRigMath` composition) and
+`pmtrack_replay` use table -> camera; PMArtGen's `ProjectorRig` reads T_proj_table as the pose. The symmetric sim rig hides it. Not changed
+here: needs an owner decision before real calibration; the bench rig file states which way each matrix is written.
+
+**Verified:** ctest 449/449 (new `SilhouetteTests.cpp`: detection pose/size, empty/dark/speck rejection, grouping, generic fitter, background
+learning and bias cancellation). Live: empty lit table 0 false tracks; three to four dark objects held steady with hands off (0 new tracks in
+20 s), projected markers landing on the objects after the convention workaround.

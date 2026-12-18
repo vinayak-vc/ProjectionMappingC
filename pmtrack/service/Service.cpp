@@ -171,6 +171,20 @@ int Service::Run() {
         std::snprintf(s.cfg.cataloguePath, sizeof s.cfg.cataloguePath, "%s", o.catalogPath.c_str());
         std::snprintf(s.cfg.replayPath, sizeof s.cfg.replayPath, "%s", replay.c_str());
         s.core = std::make_unique<TrackerCore>(s.cfg);
+        {
+            DepthConfig dc;
+            dc.backgroundFrames = o.bgFrames;
+            if (o.depthThresholdMm > 0.0)
+                dc.thresholdMm = o.depthThresholdMm;
+            s.core->SetDepthConfig(dc);
+            SilhouetteConfig sc;
+            if (o.silhouetteDarkPct > 0)
+                sc.darkRatio = o.silhouetteDarkPct / 100.0;
+            s.core->SetSilhouette(o.silhouette, sc);
+            if (o.bgFrames > 0)
+                log::Info("depth: learning the empty table over " + std::to_string(o.bgFrames) +
+                          " frames at start (keep it clear)");
+        }
         pmt_status_t st = PMT_OK;
         if (Result r = s.core->Init(&st); !r) {
             log::Error("startup failed: " + r.message);

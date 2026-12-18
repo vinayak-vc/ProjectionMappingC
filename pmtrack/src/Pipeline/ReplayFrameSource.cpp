@@ -143,7 +143,8 @@ bool ReplayFrameSource::Read(Frame& out) {
                 return false;
             // Next pass: continue the timeline after the last frame (+ one mean period).
             const int64_t span = pairs_.back().deviceTsUs - pairs_.front().deviceTsUs;
-            passOffsetUs_ += span + std::max<int64_t>(1, span / std::max<size_t>(1, pairs_.size() - 1));
+            // Divide in signed arithmetic: int64_t / size_t would convert the span to unsigned.
+            passOffsetUs_ += span + std::max<int64_t>(1, span / static_cast<int64_t>(std::max<size_t>(1, pairs_.size() - 1)));
             next_ = 0;
         }
         p = pairs_[next_++];

@@ -65,7 +65,8 @@ jobs:
         run: cmake --preset ${{ matrix.preset }} -DPMSDK_WARNINGS_AS_ERRORS=ON -DPMTRACK_BUILD=ON
 
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
+        # -k 0: keep going after a failed file so one run reports every compile error.
+        run: cmake --build --preset ${{ matrix.preset }} -- -k 0
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}

@@ -25,6 +25,7 @@
 #endif
 #include <windows.h>
 #else
+#include <signal.h> // kill, SIGKILL (not guaranteed via sys/wait.h on macOS)
 #include <sys/wait.h>
 #include <unistd.h>
 #endif

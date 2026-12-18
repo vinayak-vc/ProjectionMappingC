@@ -1199,3 +1199,19 @@ sent from the perception thread as one bundle (no polling). (5) Additions to doc
 `/pm/v1/health f i`, command `acquire_device`, deviceState 3. The 1 Hz stats message is the heartbeat.
 (6) `release_device` for a replay stops it (restart = from the beginning), after sending an empty frame. (7) `TrackerCore` catalogue is a
 shared_ptr with a generation counter so `reload_catalog` rebuilds the perception path on the next frame (tracks restart).
+
+## D-071 2026-12-18 - CI build fixes: opencv4 without GTK on Linux, -mavx2 on x86 only, keep-going builds
+
+**Context.** SDK CI on `main` was red before the PMTrack merge: `linux-gcc` and `linux-clang` failed inside vcpkg building
+`cairo`, and macOS never got far (cancelled). The PMTrack code had only been compiled with MSVC.
+
+**Decision.** (1) `vcpkg.json` lists the opencv4 port's default features explicitly, minus `gtk`. On Linux `gtk` pulls in gtk3
+and with it cairo, pango and X11 (105 packages instead of 19); the SDK opens no GUI windows (no highgui, dnn or gapi calls).
+Windows and macOS keep exactly the same feature set, so their package ABI and caches are unchanged (checked with a vcpkg dry run).
+highgui still builds, without a GUI backend on Linux. When the vcpkg baseline moves, re-check the port's default features.
+(2) `-mavx2` is applied only on x86 hosts: clang rejects it on arm64 (Apple Silicon `macos-latest`), and no intrinsics are used.
+(3) CI builds with `-- -k 0` so one run reports every compile error. (4) POSIX fixes in the never-before-compiled branches
+(`sendto`/`recvfrom` take `size_t`; `<signal.h>` for `kill`). (5) Signed/unsigned fixes found with MSVC C4365/C4245/C4388/C4389
+as a local proxy for gcc `-Wsign-conversion` (no Linux toolchain on the dev PC): one was a real int64/size_t division.
+
+**Consequences.** Linux CI builds a 19-package OpenCV; anything needing OpenCV GUI on Linux would have to add `gtk` back.

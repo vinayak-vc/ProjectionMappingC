@@ -182,7 +182,7 @@ TEST(PMTrackSession, WriterReaderRoundTrip) {
         EXPECT_FALSE(pmt::SessionWriter().Open(dir, {depth}, "", 1)); // refuses to overwrite
         for (int i = 0; i < 5; ++i) {
             for (int s = 0; s < 3; ++s) {
-                const size_t n = w.isOpen() ? (s == 0 ? 2400 : s == 1 ? 1200 : 1800) : 0;
+                const size_t n = w.isOpen() ? static_cast<size_t>(s == 0 ? 2400 : s == 1 ? 1200 : 1800) : size_t{0};
                 std::vector<uint8_t> raw(n);
                 for (auto& b : raw) // compressible but not trivial
                     b = static_cast<uint8_t>((rng() % 7 == 0) ? rng() : i * 3 + s);

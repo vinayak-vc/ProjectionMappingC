@@ -35,6 +35,7 @@ namespace {
 
 #ifdef _WIN32
 using SockT = SOCKET;
+using LenT = int;    // Winsock buffer lengths are int
 constexpr intptr_t kInvalid = static_cast<intptr_t>(INVALID_SOCKET);
 void CloseSock(intptr_t s) { ::closesocket(static_cast<SOCKET>(s)); }
 std::string LastErr() { return "winsock error " + std::to_string(::WSAGetLastError()); }
@@ -49,6 +50,7 @@ void EnsureInit() {
 }
 #else
 using SockT = int;
+using LenT = size_t; // POSIX buffer lengths are size_t (an int would trip -Wsign-conversion)
 constexpr intptr_t kInvalid = -1;
 void CloseSock(intptr_t s) { ::close(static_cast<int>(s)); }
 std::string LastErr() { return std::string("socket error: ") + std::strerror(errno); }
@@ -155,7 +157,7 @@ bool UdpSocket::SendTo(const Endpoint& to, const uint8_t* data, size_t size) {
     if (!ToAddr(to, &a))
         return false;
     const int n = static_cast<int>(::sendto(static_cast<SockT>(handle_), reinterpret_cast<const char*>(data),
-                                            static_cast<int>(size), 0, reinterpret_cast<sockaddr*>(&a), sizeof a));
+                                            static_cast<LenT>(size), 0, reinterpret_cast<sockaddr*>(&a), sizeof a));
     return n == static_cast<int>(size);
 }
 
@@ -186,7 +188,7 @@ int UdpSocket::RecvFrom(uint8_t* buf, size_t cap, int timeoutMs, Endpoint* from)
     socklen_t sl = sizeof src;
 #endif
     const int n = static_cast<int>(::recvfrom(static_cast<SockT>(handle_), reinterpret_cast<char*>(buf),
-                                              static_cast<int>(cap), 0, reinterpret_cast<sockaddr*>(&src), &sl));
+                                              static_cast<LenT>(cap), 0, reinterpret_cast<sockaddr*>(&src), &sl));
     if (from != nullptr) {
         char ip[INET_ADDRSTRLEN] = {};
         ::inet_ntop(AF_INET, &src.sin_addr, ip, sizeof ip);

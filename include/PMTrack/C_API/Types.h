@@ -104,7 +104,7 @@ typedef enum {
  * @brief Extended statistics (percentiles over a sliding window of the last 256 frames).
  *
  * Layout (size 64, alignment 8): base@0 (pmt_stats_t, 40 bytes), perceptionP50Ms@40, perceptionP95Ms@44,
- * latencyP50Ms@48, latencyP95Ms@52, objectCount@56, reserved@60.
+ * latencyP50Ms@48, latencyP95Ms@52, objectCount@56, flags/reserved@60 (anonymous union, same 4 bytes).
  * base.perceptionMs and base.latencyMs are the p50 values.
  */
 typedef struct {
@@ -114,8 +114,16 @@ typedef struct {
     float latencyP50Ms;        /**< Device timestamp to snapshot, median (ms). */
     float latencyP95Ms;        /**< Device timestamp to snapshot, 95th percentile (ms). */
     int32_t objectCount;       /**< Objects in the latest snapshot. */
-    int32_t reserved;          /**< Always 0. */
+    union {
+        int32_t flags;         /**< Bit field of PMT_STATS_FLAG_* (0 = all healthy / unknown). */
+        int32_t reserved;      /**< Original (v1) name of the same 4 bytes; offset and size unchanged. */
+    };
 } pmt_stats_ex_t;
+
+/** @brief pmt_stats_ex_t::flags bit 0: the C6 health check measured corner-marker drift above PMT_CALIB_DRIFT_THRESHOLD_MM. */
+#define PMT_STATS_FLAG_CALIB_DRIFT 1
+/** @brief Corner-marker drift (mm) above which the rig counts as bumped and recalibration is advised (plan 3.4, C6). */
+#define PMT_CALIB_DRIFT_THRESHOLD_MM 2.0f
 
 /** @brief Log callback: level is a PMSDK LogLevel value (1 debug, 2 info, 3 warn, 4 error). */
 typedef void (*pmt_log_callback_t)(int32_t level, const char* message, void* userData);

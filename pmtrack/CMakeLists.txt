@@ -83,6 +83,7 @@ if(PMSDK_BUILD_TESTS)
         tests/CardChannelTests.cpp
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
+        tests/HealthTests.cpp
         tests/synthetic/IrRenderer.cpp
         tests/synthetic/Scenario.cpp)
     # The synthetic harness (tests/synthetic, M2-14) uses OpenCV directly (marker patterns, blur, noise).

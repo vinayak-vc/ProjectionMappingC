@@ -194,7 +194,12 @@ Result TrackerCore::Start(pmt_status_t* status) {
     {
         std::lock_guard<std::mutex> sumLock(summaryMutex_);
         summary_ = PerceptionSummary{};
+        corners_ = {};
+        latestCornerTsUs_ = 0;
     }
+    driftEvery_ = 0;
+    driftState_.store(0);
+    driftMm_.store(-1.0f);
     source_ = std::move(src);
     percFailedLogged_ = false;
     (void)EnsurePerception(w, h); // build the ray LUT now (about 0.3 s) instead of on the first frame
@@ -416,8 +421,20 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
             summary_.cardMs = cframe_.ms;
             summary_.cardFullFrame = cframe_.fullFrame;
             summary_.cornerMarkers = cframe_.cornerMarkers;
+            latestCornerTsUs_ = f.deviceTimestampUs;
+            for (const MarkerPose& m : cframe_.cornerMarkers) {
+                if (m.id < 46 || m.id > 49)
+                    continue;
+                CornerObs& c = corners_[static_cast<size_t>(m.id - 46)];
+                c.pos[static_cast<size_t>(c.head)] = m.center;
+                c.head = (c.head + 1) % kObs;
+                c.n = std::min(c.n + 1, kObs);
+                c.lastTsUs = f.deviceTimestampUs;
+            }
         }
     }
+    if (cardsRan)
+        AutoCheckDrift();
     objectCount_ = tracker_.Update(depthRan ? pframe_.candidates : kNoCands, depthRan,
                                    cardsRan ? cframe_.cards : kNoCands, cardsRan,
                                    depthRan ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
@@ -598,7 +615,90 @@ Result TrackerCore::StopRecordingLocked() {
 }
 
 StatsReport TrackerCore::Stats() const {
-    return stats_.Report(SteadyNowUs());
+    StatsReport r = stats_.Report(SteadyNowUs());
+    r.calibDriftMm = driftMm_.load();
+    r.calibFlags = driftState_.load() == 2 ? PMT_STATS_FLAG_CALIB_DRIFT : 0;
+    return r;
+}
+
+// C6: drift of the detected corner markers against table.cornerMarkersMm (max over the markers seen).
+Result TrackerCore::EvalDrift(DriftReport* out, pmt_status_t* status) const {
+    auto rig = this->rig();
+    if (!rig) {
+        *status = PMT_ERROR_CALIBRATION;
+        return Result::Fail("health check needs a rig profile");
+    }
+    const std::vector<Vec2>& expected = rig->profile.cornerMarkersMm;
+    if (expected.empty()) {
+        *status = PMT_ERROR_CALIBRATION;
+        return Result::Fail("rig profile has no table.cornerMarkersMm: health check unavailable");
+    }
+    constexpr int64_t kMaxAgeUs = 30LL * 1000000LL;
+    DriftReport rep;
+    double worst = 0.0;
+    {
+        std::lock_guard<std::mutex> lock(summaryMutex_);
+        for (size_t i = 0; i < expected.size() && i < corners_.size(); ++i) {
+            const CornerObs& c = corners_[i];
+            if (c.n == 0 || latestCornerTsUs_ - c.lastTsUs > kMaxAgeUs)
+                continue;
+            double mx = 0.0, my = 0.0;
+            for (int k = 0; k < c.n; ++k) {
+                mx += c.pos[static_cast<size_t>(k)].x;
+                my += c.pos[static_cast<size_t>(k)].y;
+            }
+            mx /= c.n;
+            my /= c.n;
+            worst = std::max(worst, std::hypot(mx - expected[i].x, my - expected[i].y));
+            ++rep.markersUsed;
+        }
+    }
+    if (rep.markersUsed == 0) {
+        *status = PMT_ERROR_DEVICE;
+        return Result::Fail("no corner marker (ids 46..49) detected yet");
+    }
+    rep.driftMm = static_cast<float>(worst);
+    rep.flagged = rep.driftMm > PMT_CALIB_DRIFT_THRESHOLD_MM;
+    *out = rep;
+    return Result::Ok();
+}
+
+void TrackerCore::AutoCheckDrift() {
+    // First evaluation as soon as a marker is known, then about once a second at 30 fps.
+    if (driftState_.load() != 0 && ++driftEvery_ < 30)
+        return;
+    driftEvery_ = 0;
+    DriftReport rep;
+    pmt_status_t st = PMT_OK;
+    if (!EvalDrift(&rep, &st))
+        return;
+    const int prev = driftState_.exchange(rep.flagged ? 2 : 1);
+    driftMm_.store(rep.driftMm);
+    if (prev != (rep.flagged ? 2 : 1) && log::Enabled(pmsdk::LogLevel::Info)) {
+        const std::string msg = "corner-marker drift " + std::to_string(rep.driftMm) + " mm over " +
+                                std::to_string(rep.markersUsed) + " marker(s)";
+        if (rep.flagged)
+            log::Warn(msg + ": above " + std::to_string(PMT_CALIB_DRIFT_THRESHOLD_MM) + " mm, recalibration advised");
+        else
+            log::Info(msg + ": ok");
+    }
+}
+
+Result TrackerCore::HealthCheck(DriftReport* out, pmt_status_t* status) {
+    DriftReport rep;
+    Result r = EvalDrift(&rep, status);
+    if (!r)
+        return r;
+    driftState_.store(rep.flagged ? 2 : 1);
+    driftMm_.store(rep.driftMm);
+    if (rep.flagged && log::Enabled(pmsdk::LogLevel::Warn))
+        log::Warn("health check: corner-marker drift " + std::to_string(rep.driftMm) + " mm exceeds " +
+                  std::to_string(PMT_CALIB_DRIFT_THRESHOLD_MM) + " mm, recalibration advised");
+    else if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("health check: corner-marker drift " + std::to_string(rep.driftMm) + " mm (ok)");
+    if (out != nullptr)
+        *out = rep;
+    return Result::Ok();
 }
 
 pmt_status_t TrackerCore::CopyDebugImage(int32_t which, uint8_t* buf, size_t cap, int32_t* w,

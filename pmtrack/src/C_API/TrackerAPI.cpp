@@ -204,6 +204,7 @@ PMTRACK_API pmt_status_t pmt_tracker_get_stats_ex(pmt_tracker_t* t, pmt_stats_ex
         out->latencyP50Ms = r.latencyP50Ms;
         out->latencyP95Ms = r.latencyP95Ms;
         out->objectCount = r.objectCount;
+        out->flags = r.calibFlags;
         return PMT_OK;
     });
 }
@@ -232,6 +233,23 @@ PMTRACK_API pmt_status_t pmt_tracker_reload_rig(pmt_tracker_t* t) {
             SetError(("pmt_tracker_reload_rig: " + r.message).c_str());
             return status;
         }
+        return PMT_OK;
+    });
+}
+
+PMTRACK_API pmt_status_t pmt_calib_health_check(pmt_tracker_t* t, float* outDriftMm) {
+    return Guard([&]() -> pmt_status_t {
+        if (t == nullptr) { SetError("pmt_calib_health_check: null handle"); return PMT_ERROR_INVALID_HANDLE; }
+        if (outDriftMm == nullptr) { SetError("pmt_calib_health_check: outDriftMm is null"); return PMT_ERROR_INVALID_ARGUMENT; }
+        *outDriftMm = -1.0f;
+        pmt::TrackerCore::DriftReport rep;
+        pmt_status_t status = PMT_OK;
+        const pmt::Result r = t->core.HealthCheck(&rep, &status);
+        if (!r) {
+            SetError(("pmt_calib_health_check: " + r.message).c_str());
+            return status;
+        }
+        *outDriftMm = rep.driftMm;
         return PMT_OK;
     });
 }

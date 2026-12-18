@@ -107,6 +107,22 @@ PMTRACK_API pmt_status_t pmt_record_stop(pmt_tracker_t* t);
 PMTRACK_API pmt_status_t pmt_tracker_reload_rig(pmt_tracker_t* t);
 
 /**
+ * @brief C6 health check: compare the corner markers (ArUco ids 46..49) detected by the card channel with
+ *        the expected positions in the rig profile (@c table.cornerMarkersMm, entry i = id 46+i).
+ *
+ * The drift is the largest distance (mm) between a marker's detected centre (mean of its last few
+ * sightings since the tracker started, none older than 30 s) and its expected position. Needs a started
+ * tracker that has seen at least one corner marker. A drift above @ref PMT_CALIB_DRIFT_THRESHOLD_MM also
+ * sets @ref PMT_STATS_FLAG_CALIB_DRIFT in @ref pmt_stats_ex_t::flags (kept up to date automatically
+ * about once a second as well) and logs a warning.
+ *
+ * @param outDriftMm Receives the drift in mm (required); -1 when it could not be measured.
+ * @return PMT_OK (compare @p outDriftMm with the threshold), PMT_ERROR_CALIBRATION if there is no rig
+ *         profile or it has no @c cornerMarkersMm, PMT_ERROR_DEVICE if no corner marker has been seen yet.
+ */
+PMTRACK_API pmt_status_t pmt_calib_health_check(pmt_tracker_t* t, float* outDriftMm);
+
+/**
  * @brief Configure process-wide logging (opt-in: nothing is written until this or a callback is set).
  * @param dir Log directory for the rotating file sink (pmtrack-YYYYMMDD.log); empty means "logs";
  *            null disables the file sink (the level still applies to callbacks).

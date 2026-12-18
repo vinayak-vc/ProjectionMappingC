@@ -49,6 +49,9 @@ struct RigProfile {
     std::vector<CameraRig> cameras;                 ///< Sorted by name.
     std::vector<ProjectorRig> projectors;
     std::vector<Vec2> playArea;        ///< Polygon (table mm).
+    /// table.cornerMarkersMm (optional): expected table positions (mm) of the marker centres; entry i belongs
+    /// to ArUco id 46 + i (at most 4). Used by the C6 health check; empty = no health check possible.
+    std::vector<Vec2> cornerMarkersMm;
     double readabilityCellMm = 10.0;   ///< readability.cellMm (default 10).
     double readabilityPxNeeded = 24.0; ///< readability.pxNeeded (default 24).
 

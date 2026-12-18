@@ -1,5 +1,115 @@
 # AI Agent Handoff Document
 
+## PMTrack service, full C API, C6 health check (2026-12-18, D-069/D-070, cards M2-10 / M2-11 / M2-13; branch feat/pmtrack-service)
+
+Based on feat/pmtrack-tracking (2be56fb). Commits: 233e691 (M2-13), 35dc450 (M2-10), 01667c1 (M2-11), f873f6f (docs).
+New: `pmt_calib_health_check` + `PMT_STATS_FLAG_CALIB_DRIFT` (anonymous union with `reserved`: layout tests unchanged),
+`RigProfile::cornerMarkersMm`, `TrackerCore::{HealthCheck,ReloadCatalog}`, deviceState 3, `pmtrack/service/` (`PMTrackService.exe`,
+`PMTrackOscDump.exe`, OSC codec, UDP wrapper, protocol, CLI), `pmtrack/README.md`. Tests: ctest 390 (+2 disabled manual helpers), was 356:
+HealthTests 5, ApiFullTests 3, OscTests 10 (incl. 12000-packet fuzz), ServiceTests 16 (incl. 3000 hostile datagrams to a live service,
+child-process e2e). New stateful/network tests ran with `--repeat until-fail:20`.
+Demo: `core/build/core-rel/bin/PMTrackService.exe --replay C:\Unity\ProjectionMappingC_wt\_demo_service_session --loop --rig <repo>\pmtrack\tests\data\rigs\sim-pooltable-8ft.json --catalog <repo>\pmtrack\tests\data\catalog_v1 --osc-out 127.0.0.1:9100`
+(regenerate: `PMTRACK_DEMO_SESSION_DIR=<dir> pmtrack_tests --gtest_also_run_disabled_tests --gtest_filter=*WriteDemoServiceSession`).
+Gotchas: (1) the service uses `TrackerCore` directly (snapshot observer), not the C API; (2) sockets are IPv4 literals only; (3) the POSIX
+paths of Net.cpp and the tests are not compiled here (Windows only); (4) `release_device` on a replay restarts it from the beginning on
+acquire; (5) split bundles each repeat `/pm/v1/frame` with the total count (the Unity receiver relies on it); (6) additions still to be
+written into PMArtGen docs/06: `/pm/v1/health`, `acquire_device`, deviceState 3.
+Modified/new: `include/PMTrack/{C_API/*,Calib/RigProfile.h,Pipeline/{Frame,TrackerCore,StatsCollector}.h}`, `pmtrack/src/{C_API,Calib/RigProfile.cpp,
+Pipeline/TrackerCore.cpp}`, `pmtrack/service/*`, `pmtrack/tests/{HealthTests,ApiFullTests,OscTests,ServiceTests}.cpp`, fixture rig, `pmtrack/CMakeLists.txt`, `Doxyfile`, docs.
+Next recommended: M2-01 live device (then the device-lost watchdog -> deviceState 3), C# binding of `pmt_calib_health_check`, real-recording retune.
+
+## PMTrack card channel, fusion tracker, synthetic harness (2026-12-18, D-066..D-068, cards M2-07 / M2-09 / M2-14; branch feat/pmtrack-tracking)
+
+Built on feat/pmtrack-perception (3555385). New: `CardChannel` (ArUco 4x4_50 on the IR/mono frame, sub-pixel edge-fit pose on the
+table plane, +-15 % size check, catalogue mapping, corner markers 46..49 returned separately, full frame every 2nd frame + ROI,
+height-aware plane for cards on books), `TrackManager` + `OneEuro` (association 60 mm / 30 deg, One-Euro, full state machine with
+OCCLUDED / LIFTED / REMOVED; REPLACES `TrackAssigner`, which is deleted), `TrackerCore::ProcessRealPath` (depth + cards per frame,
+IR-only / depth-only frames ok, `PerceptionSummary` has card stats + `cornerMarkers`), and the synthetic harness
+`pmtrack/tests/synthetic/` (IR renderer through the real CAM_B lens, `Scenario` builder, `WriteSession`; `SyntheticDepth.h` moved
+there). OpenCV `objdetect` (ArUco, OpenCV 4.12 in the vcpkg build: available) is linked into `pmtrack_core`. ABI unchanged.
+Tests: 47 new gtest cases (pmtrack 154 incl. 1 disabled manual helper), full ctest 356 + 1 disabled, all 310 earlier tests unchanged and passing; the
+stateful/scenario/end-to-end groups also run with `--repeat until-fail:20`.
+Key numbers (synthetic, sim rig, depth noise 1 mm, IR noise 2 + blur 0.6 px): card pose centre 0.04 mm / 0.09 deg, mid 0.08 mm /
+0.15 deg, edge (3.4-4.1 mm/px) 0.29 mm / 0.36 deg; card time 4.4 ms full frame / 2.0 ms ROI frame (6 cards; 13 ms with strong
+projected content in IR); PLACED 300 ms after first sight; settled jitter card 0.002 mm, far-corner book 0.15 mm; slide lag 0.08
+frames; far-corner book angle 0.86 deg filtered (3.9 deg raw worst), its position bias 1.3 mm is the depth estimator's.
+These bound the algorithm only (same lens model renders and inverts; no calibration error, no real optics/lighting).
+Gotchas: (1) the detector's own corners are biased ~1 deg on the lens-curved glyph edges; the edge-fit in `CardChannel` fixes it
+(D-066), keep `edgeRefine` on. (2) Depth candidates are numbered before card candidates within one frame (track ids). (3) The
+card timing test asserts on the best frame so it survives a parallel ctest run.
+Modified/new: `include/PMTrack/{Perception/CardChannel.h,Tracking/*,Pipeline/TrackerCore.h}`, `pmtrack/src/{Perception/CardChannel.cpp,
+Tracking/TrackManager.cpp,Pipeline/TrackerCore.cpp}`, removed `Perception/TrackAssigner.{h,cpp}`, `pmtrack/CMakeLists.txt`,
+`pmtrack/tests/{CardChannelTests,TrackingTests,HarnessTests}.cpp`, `pmtrack/tests/synthetic/*`, docs (architecture, decisions
+D-066..D-068, tasks, this file).
+Open points: (1) real IR (blur, flood pattern, glyph print quality) will need `CardConfig` retuning (`threshConstant`,
+`refineRelWin`); (2) tracker thresholds (3 mm / 3 deg exit from PLACED, deadbands) assume sim noise; (3) corner markers are
+exposed but no health check consumes them; (4) card tracks need a catalogue (`cataloguePath`), without one only books are
+tracked; (5) a Placed far-corner book could flicker to MOVING on real depth noise (angle exit 3 deg).
+Next recommended: M2-01 device source and the first real S2 recording through `pmtrack_replay` to retune (1), (2); then the C6
+health check and the M4 mold fitter; OSC output.
+
+## PMTrack replay and depth perception (2026-12-18, D-063..D-065, cards M2-03 / M2-04 / M2-05 / M2-06; branch feat/pmtrack-perception)
+
+Built on feat/pmtrack-core (35e5962). New: session format v1 reader/writer + `ReplayFrameSource` (`replayPath` = session folder,
+`?fast,speed=N,loop`; fast = lossless/deterministic) + `SessionRecorder` behind `pmt_record_start/stop`; `DepthChannel` (ray LUT ->
+4 mm height map -> 3-frame median, hole fill, threshold, open/close, components with oriented rectangle and sample-based pose);
+`ClassifyArms`/`OcclusionZone`; `BookFitter` + `IObjectFitter` extension point; `DepthPerception`; placeholder `TrackAssigner`
+(ids, states, OCCLUDED hold) until M2-07. `TrackerCore` uses the real depth path whenever a rig profile is loaded and the depth
+frame has the rig camera's size (else the old placeholder objects, so the existing synthetic tests are unchanged).
+OpenCV core+imgproc and zlib are now linked into `pmtrack_core` (D-063; no vcpkg.json change). Catalog parses
+`sizeRangeMm`/`heightRangeMm`. `FrameRing::SetLossless`, `IFrameSource::Lossless()`, `TrackerCore::SetSnapshotObserver`,
+`LastPerception()` are new internal hooks. ABI: two new functions + `deviceState == 2`; struct layouts unchanged.
+Tests: pmtrack 107 gtest + 4 CLI ctest cases; full ctest 310 run (+1 disabled manual helper), synthetic depth renderer `pmtrack/tests/SyntheticDepth.h`
+(exact box geometry incl. walls, noise, dropouts), fixture session `tests/data/sessions/py_mini` written by the Python tool
+(regenerate with `make_py_mini.py`). Synthetic accuracy (sim rig, 1 mm noise): book 210x150x30 at 25 deg pos error 0.5 mm,
+angle 0.14 deg, height 30.01 mm; sweep over the whole table incl. corners: <= 1.6 mm, <= 2.1 deg (far corner), height 0.01 mm.
+Timing 4.3 ms per 1280x800 frame (budget 8). acc60 smoke (`pmtrack_replay`, whole 60 s recording, plane fitted to a room
+scene: no table, 2 % inliers): 1802 frames in 18.8 s, no crash, depth channel median 7.2 ms / p95 7.9 ms, 15 blobs and
+14 occlusion zones per frame, 0 objects (correct: nothing there is a book). Not a pose accuracy statement.
+Modified/new: `include/PMTrack/{Record,Perception}/**`, `Pipeline/{ReplayFrameSource,FrameRing,Frame,TrackerCore}.h`,
+`Calib/TableFrame.h`, `Catalog/Catalog.h`, `C_API/TrackerAPI.h`, `pmtrack/src/{Record,Perception}/**`,
+`pmtrack/src/Pipeline/{ReplayFrameSource,FrameRing,TrackerCore}.cpp`, `pmtrack/src/C_API/TrackerAPI.cpp`,
+`pmtrack/tools/replay_tool.cpp`, `pmtrack/tests/{SessionTests,PerceptionTests}.cpp`, `SyntheticDepth.h`, `tests/data/sessions/**`,
+`pmtrack/CMakeLists.txt`, docs (architecture, decisions D-063..D-065, tasks, this file).
+Manual visual check: `PMTRACK_DEMO_SESSION_DIR=<dir> pmtrack_tests --gtest_also_run_disabled_tests --gtest_filter=*WriteDemoSession`
+then `pmtrack_replay <dir> --rig pmtrack/tests/data/rigs/sim-pooltable-8ft.json --catalog pmtrack/tests/data/catalog_v1 --out <png dir> --every 15`.
+Open points: (1) depth rays use the raw CAM_B lens (D-065.1) - verify on the first real table recording; (2) pose angle noise
+at far table corners (sparse samples) wants temporal filtering in M2-07; (3) `TrackAssigner` is a stand-in.
+Next recommended: M2-07 fusion tracker (one-Euro, settle rule, uses `OcclusionZone`), then M2-01 device source and the first
+real S2 table recording through `pmtrack_replay`.
+
+## PMTrack core: rig, pipeline, logging, catalogue (2026-12-18, D-061, cards M1-08 / M2-02 / M2-12 / M2-08; branch feat/pmtrack-core)
+
+Built on the reviewed skeleton (feat/pmtrack-skeleton). New: header-only `pmt::Lens`, `RigProfile`/`TableFrame`/`ReadabilityMap`
+(C5), `Catalog` + `pmtrack_catalog_check`, `pmt::log` with rotating file sink, `FrameRing`/`SyntheticFrameSource`/
+`SnapshotBuffer`/`StatsCollector`/`TrackerCore` (capture + perception threads), and C API additions (`get_stats_ex`,
+`copy_debug_image`, `reload_rig`, `pmt_log_*`). `replayPath = "synthetic:"` starts a deterministic synthetic source with
+placeholder perception (3 objects derived from the frame seq); live device and file replay still return `PMT_ERROR_DEVICE`.
+Library split: static `pmtrack_core` (all logic, linked by tests/tools) + exported `pmtrack` (C API only).
+Tests: 75 gtest + 4 ctest CLI cases for pmtrack; full ctest 278/278 (199 pre-existing). Readability on the synthetic rig
+(CAM_B, 24 px): centre 50.1 mm, short-rail middle 92.2 mm, corner 102.1 mm, long-rail middle 60.4 mm (doc 01: 50 / ~95).
+Modified/new: `pmtrack/CMakeLists.txt`; `include/PMTrack/{Core,Calib,Catalog,Pipeline}/`,
+`include/PMTrack/C_API/{Types,TrackerAPI}.h`, `pmtrack/src/**`, `pmtrack/tools/catalog_check.cpp`, `pmtrack/tests/**` (incl.
+`tests/data` fixtures copied from PMArtGen), `docs/{architecture,decisions,tasks,ai_handoff}.md`.
+Build: Release preset only (Debug has a pre-existing CRT mismatch in pmsdk); MSVC `-vcvars_ver=14.44`; the worktree needed
+`git submodule update --init third_party/vcpkg`.
+Next recommended: M2-01 (OAK `IFrameSource` with DepthAI, replaces the "live device not implemented" path), then real
+perception in `TrackerCore::Process`; C# binding for the new functions.
+
+## PMTrack module skeleton (2026-12-17, D-060, card M1-07; branch feat/pmtrack-skeleton)
+
+New native module for PMArtGen: `pmtrack/` (DLL `PMTrackSDK`), option `PMTRACK_BUILD` (default OFF), C API `pmt_*` per
+the PMArtGen plan section 3.6. Skeleton only: version, last error, config default/validate, create/destroy work;
+start/stop return `PMT_ERROR_DEVICE`, objects/stats are empty. Stdlib only (no DepthAI/OpenCV). 18 gtest tests incl.
+ABI layout pins (C# P/Invoke will rely on them). X-04 (separate commit): AGENTS.md repo paths updated.
+Modified/new files: `CMakeLists.txt`, `.github/workflows/ci.yml`, `pmtrack/CMakeLists.txt`,
+`pmtrack/src/C_API/TrackerAPI.cpp`, `pmtrack/tests/{ApiTests,LayoutTests}.cpp`, `include/PMTrack/Core/{Export,Version}.h`,
+`include/PMTrack/C_API/{Types,TrackerAPI}.h`, `docs/{architecture,decisions,tasks,ai_handoff}.md`, `AGENTS.md`.
+Build note: use MSVC toolset 14.44 (`vcvars64.bat -vcvars_ver=14.44`); the older 14.38 fails to link vcpkg gtest
+(`__std_search_1`, same cause as the HoloTrack harness note). Not pushed; CI unverified.
+Next recommended: M2-02 - perception thread, 3-slot frame ring, double-buffered atomic Snapshot behind
+`pmt_tracker_get_objects`/`latest_seq`/`get_stats`, with a replay/synthetic frame source so it is testable without a camera.
+
 ## Learned projector lens, hole filling, probe fix (2026-11-18, D-059)
 
 User recalibrated twice without entering a lens: 884 px / 1.10 H, equal cells, but enclosed black patches. Added the

@@ -62,7 +62,7 @@ jobs:
       - name: Configure
         env:
           VCPKG_DEFAULT_TRIPLET: ${{ matrix.os == 'windows-latest' && 'x64-windows-static' || (matrix.os == 'macos-latest' && 'arm64-osx' || 'x64-linux') }}
-        run: cmake --preset ${{ matrix.preset }} -DPMSDK_WARNINGS_AS_ERRORS=ON
+        run: cmake --preset ${{ matrix.preset }} -DPMSDK_WARNINGS_AS_ERRORS=ON -DPMTRACK_BUILD=ON
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}

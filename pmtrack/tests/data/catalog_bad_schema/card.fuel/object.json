@@ -1,0 +1,60 @@
+{
+  "schema": "pmartgen.object/2",
+  "typeId": "card.fuel",
+  "class": "card",
+  "displayName": "Fuel (B)",
+  "status": "draft",
+  "sizeMm": [
+    100,
+    100
+  ],
+  "heightMm": 0.5,
+  "glyph": {
+    "dictionary": "aruco-4x4-50",
+    "glyphSizeMm": 80,
+    "ids": {
+      "25": {
+        "team": -1,
+        "instance": 0
+      },
+      "26": {
+        "team": -1,
+        "instance": 1
+      },
+      "27": {
+        "team": -1,
+        "instance": 2
+      },
+      "28": {
+        "team": -1,
+        "instance": 3
+      },
+      "29": {
+        "team": -1,
+        "instance": 4
+      }
+    }
+  },
+  "outline": [
+    [
+      -50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      50.0
+    ],
+    [
+      -50.0,
+      50.0
+    ]
+  ],
+  "model": null,
+  "symmetry": "none",
+  "canonicalX": "glyph up = +Y; +X to the right of the glyph",
+  "notes": "Provisional (D-21). 100 mm tile, 80 mm glyph + quiet zone. Liquid: ink bloom. Game: ships refuel."
+}

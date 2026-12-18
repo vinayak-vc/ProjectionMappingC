@@ -973,3 +973,197 @@ in the skin list ("2/2: Surface probe").
    no longer lists or selects it.
 **Limits:** an enclosed side face inside a skin would now be filled with content; the outermost margin (no camera
 samples, extrapolated) can still look wavy. Joint lens estimation verified in simulation only.
+
+## D-060 2026-12-17 - PMTrack module skeleton
+
+**Context:** PMArtGen needs a native tabletop perception module (OAK camera to tracked objects). It must not disturb the
+existing SDK, HoloTrack or oakcam builds, and C# (Unity) will P/Invoke it, so the ABI needs to be stable from day one.
+**Decision:**
+1. New module `pmtrack/` (target `pmtrack`, output `PMTrackSDK`) enabled by `PMTRACK_BUILD` (default OFF), modelled on
+   `holotrack/` (D-029): independent DLL, no link to `pmsdk`, public headers under `include/PMTrack/` (shared include root,
+   not `pmtrack/include/` as the PMArtGen plan sketch shows, to match HoloTrack), own `PMTRACK_API` export macro.
+2. C API `pmt_*` per PMArtGen plan section 3.6 (status enum, POD structs with fixed arrays and fixed-width types,
+   opaque handle, thread-local last error, no exceptions across the boundary). Only version/error/config/create/destroy
+   work; start/stop return `PMT_ERROR_DEVICE` until the device card lands.
+3. The skeleton depends on the standard library only (gtest for tests); DepthAI/OpenCV are added by later cards.
+4. ABI struct layouts (`pmt_object_t` 88 B, `pmt_stats_t` 40 B, `pmt_config_t` 848 B) are pinned by tests.
+5. CI configures the existing matrix with `-DPMTRACK_BUILD=ON` and runs `pmtrack_tests` through `ctest`.
+**Consequences:** later cards fill the stubs without ABI churn; any layout change must update `LayoutTests.cpp` and the
+C# binding together. PMTrack version (0.1.0) is independent of the SDK version. CI result is unverified until pushed.
+
+## D-061 2026-12-18 - PMTrack core: own lens model, logging without linking pmsdk, split static core
+
+**Context:** M1-08/M2-02/M2-08/M2-12 add the first real PMTrack pieces on top of the skeleton (D-060), which must stay an
+independent DLL with no link to `pmsdk` and no OpenCV/DepthAI yet.
+**Decision:**
+1. **Own lens model instead of OpenCV in the core.** `pmt::Lens` (header-only) implements pinhole, OpenCV 5-coefficient
+   and 14-coefficient rational distortion (tilt terms rejected) with a damped-Newton undistort, verified by round-trip
+   tests on the rig's coefficients. OpenCV would pull a large dependency and a second toolchain surface into the
+   perception DLL for ~100 lines of math; it can be added later if image warping needs it.
+2. **Logging reuses the SDK vocabulary, not its Logger.** `PMSDK/Core/Log.h`'s `Logger` is exported from pmsdk, which
+   PMTrack must not link (D-060). PMTrack uses the header-only `pmsdk::LogLevel` and `pmsdk::LogCallback` types with its
+   own facade `pmt::log` plus a rotating daily file sink (opt-in, 7 days, default dir `logs/`).
+3. **Static `pmtrack_core` + thin exported DLL.** All C++ logic lives in a static library so tests and the
+   `pmtrack_catalog_check` tool can use C++ types directly without exporting them; only the C API is exported (hidden
+   visibility is kept).
+4. **ABI additions only.** New functions/structs (`pmt_stats_ex_t`, `pmt_image_t`, copy_debug_image, reload_rig, log
+   functions); existing struct layouts are unchanged. `start`/`stop` semantics changed from "always DEVICE" to
+   idempotent start/stop with a synthetic source (`replayPath` `"synthetic:"`).
+5. **Rig strictness.** Required fields per `rig.schema.json` are enforced and transforms must be rigid; unknown extra
+   keys are tolerated (forward compatibility). The primary camera is CAM_B (glyph/depth camera), else CAM_A.
+**Consequences:** the C# binding must add the new functions in the same release; the readability map is computed from the
+camera model and must be re-calibrated with the measured S1 data later (plan C5).
+
+## D-063 2026-12-18 - PMTrack links OpenCV (core, imgproc) and zlib into pmtrack_core
+
+**Context:** the depth channel needs morphology, connected components, convex hull / minimum-area rectangle and a distance
+transform on a ~560x275 grid every frame; session payloads are zlib streams. D-061 kept OpenCV out of the core only
+because the lens model (~100 lines) did not justify it.
+**Decision:** `pmtrack_core` links `opencv_core` + `opencv_imgproc` (vcpkg `opencv4`, already a dependency of pmsdk, static)
+and `ZLIB::ZLIB` (pulled in transitively by opencv4, no `vcpkg.json` change). `pmt::Lens` stays our own header-only code (D-061)
+and is used for all projection; OpenCV is used on the grid only. Public headers do not include OpenCV (pimpl in
+`DepthChannel`). The optional `pmtrack_replay` tool additionally links `opencv_imgcodecs` for PNG dumps. No DepthAI.
+**Consequences:** `PMTrackSDK` grows by the static OpenCV parts it uses; the OpenCV version is the SDK's vcpkg baseline.
+The mold matcher (M4: NCC + ICP) can use the same dependency.
+
+## D-064 2026-12-18 - Session replay and recording semantics
+
+**Context:** cards M2-03 (replay/recorder). The lab recorder (PMArtGen `tools/m0_session.py`, format v1) is the reference.
+**Decision:**
+1. The reader is the format spec, not a Python port: CSV rows past the end of the `.bin` or truncated are dropped, a CRC
+   mismatch is reported (never aborts), unknown index keys are ignored, `raw_len` must equal the stream's frame size.
+2. `replayPath` = session folder (optionally `?fast,speed=N,loop`); `synthetic:` is unchanged. Depth is the master stream;
+   IR (`mono`) is attached by equal `seq`; colour is ignored by the tracker. `Frame::seq` is the 1-based emission counter,
+   `deviceTimestampUs` is relative to the first emitted frame.
+3. **Fast replay is lossless and deterministic:** the ring blocks the producer (`IFrameSource::Lossless()`); timed
+   replay keeps the live drop-oldest behaviour. `pmt_stats_t::deviceState` gains the value 2 = "source ended and all
+   frames processed" (additive; no layout change).
+4. `pmt_record_start/stop` record what the pipeline sees (depth + IR, streams `depth` and `mono`, zlib level 1) on a worker
+   thread; a full queue (24 slots) drops frames from the recording only. Recorded sessions replay and verify with the
+   lab tools. Colour is not recorded by PMTrack (it does not receive colour yet).
+**Consequences:** `pmt_record_*` and `deviceState == 2` must be mirrored in the C# binding. Sessions recorded by PMTrack
+carry only the rig profile's intrinsics in `calibration` (no factory `raw_eeprom`).
+
+## D-065 2026-12-18 - Depth path geometry approximation, pose estimator, placeholder tracker
+
+**Context:** the OAK depth stream is in the rectified, undistorted CAM_B geometry and its rectified intrinsics are not
+recorded (session format 7, open point); the rig profile holds CAM_B's raw intrinsics, distortion and `T_cam_table`.
+**Decision:**
+1. **Approximation:** pixel rays use the CAM_B lens model including distortion (`pmt::Lens::Undistort`). The error is largest
+   at the image corners; it is covered by the empty-table flatness test (synthetic) and must be re-checked on the first
+   real table recording. Fix path (later): derive the rectified intrinsics with `cv::stereoRectify` from the calibration, or
+   rectify in PMTrack. Depth is treated as optical-axis distance.
+2. **Pose estimator:** cell-mean height maps only decide *which* pixels belong to a blob. x, y, theta and the footprint size
+   come from footprint-weighted moments of the individual top-surface depth samples (pixel footprint from the ray LUT
+   Jacobian), excluding steep-step pixels. Reason: with 2-4 samples per 4 mm cell and an occlusion shadow beside every
+   object, thresholded cell masks were biased 2-5 mm; the sample moments give <= 2 mm / 1 deg near the camera axis
+   (<= 2.5 deg at the far table corners, noisy sparse samples). Side lengths read about 3-5 mm small; the book size check
+   has an 8 mm tolerance.
+3. **Arm rules** exactly as plan 3.5 step 4; arms never become objects and become convex-hull occlusion zones.
+4. **Placeholder tracker:** `TrackAssigner` gives the snapshot stable ids and the lifecycle states until the real tracker
+   (M2-07). It is deliberately simple and is replaced, not extended. `IObjectFitter` is the extension point for molds.
+**Consequences:** absolute accuracy on the real rig also depends on the table calibration (C1) and the item above; the
+synthetic accuracy figures only bound the algorithm.
+
+
+## D-066 2026-12-18 - Card channel: ArUco detection, edge-fit pose, height-aware plane (M2-07)
+
+**Context:** plan 3.5 asks for `aruco::ArucoDetector` with sub-pixel corners, undistorting the 4 corners only, a +-15 % size
+check and catalogue mapping, <= 6 ms per frame, settled pose <= 1 mm / 0.5 deg. The synthetic harness (D-068) showed that the
+detector's own corners are not good enough on this lens: the rational-14 distortion of CAM_B curves the glyph edges (about
+3 mm/px at mid range), and `CORNER_REFINE_SUBPIX` is also very sensitive to its window (corner errors 0.3-1 px, i.e. up to
+1.3 deg and 1.8 mm, systematic per position, not noise).
+**Decision:**
+1. **Detector:** OpenCV objdetect (already in the vcpkg opencv4 build, 4.12; `opencv_objdetect` added to `pmtrack_core`),
+   dictionary taken from the catalogue (`aruco-4x4-50`, D-21 provisional; all glyph types must agree), `CORNER_REFINE_SUBPIX`,
+   adaptive-threshold constant 12 (default 7 produced speckle contours on a cluttered image: 13 ms instead of 4 ms),
+   perimeter limits in pixels (48..640, converted to OpenCV rates per image/ROI size).
+2. **Pose from the edges, not the corners:** the detector corners only seed ~8 sub-pixel edge points per glyph side (half-level
+   crossing of the border/quiet-zone step along the side normal); each point is undistorted individually (`PixelToTable`, no
+   image remap; the edge points are still only a few dozen per card), lines are fitted ON the table plane (robust TLS, one
+   outlier pass) and intersected. Straight table edges stay straight there, which removes the lens-curvature bias. Falls back
+   to the detector corners if a fit fails. theta = least-squares rotation of the nominal square onto the 4 corners.
+   This deviates from the literal "undistort the 4 corners only" of the plan; the cost is ~1 ms per 6 cards and it is the
+   difference between 1.2 deg and 0.1 deg at mid range (`PMTrackCards.EdgeFitBeatsDetectorCorners`).
+3. **Plane height:** the type's `heightMm` (0.5 mm); if the depth channel's height map under the card is >= 8 mm (a book) the pose
+   is solved again on that plane (+0.5). Without it a card on a 30 mm book is off by 7 mm at 290 mm from the camera axis.
+4. **Checks and mapping:** side length within +-15 % of `glyphSizeMm` (80 mm default), sides within 1.3x of each other, unknown
+   ids counted and dropped, ids 46..49 never objects (returned separately), duplicates of one id in a frame keep the first.
+5. **Schedule:** full frame every 2nd frame, other frames detect only in ROIs (bounding box grown by 20 px + 0.75 x size) around
+   markers seen in the last 8 frames; a new card is therefore found at most one frame late.
+**Measured (synthetic IR of the sim rig, noise 2, blur 0.6 px, 1 sample/position over the whole table):** centre (2.3-2.7 mm/px)
+max 0.04 mm / 0.09 deg; mid (2.9-3.1 mm/px) 0.08 mm / 0.15 deg; edge (3.4-4.1 mm/px, 3-4 px glyph cells) 0.29 mm / 0.36 deg.
+Time per 1280x800 frame, 6 cards: 4.4 ms full frame, 2.0 ms ROI frame; with strong projected content leaking into IR: 13 ms full
+frame (known cost, treat it as a stress case). **These bound the algorithm only:** the renderer and the pose maths use the same
+lens model, so calibration error (C1/C2) and real print/blur/lighting are not included.
+**Consequences:** the real lens/blur may need `threshConstant`, `refineRelWin` and the window range retuned on the first S2
+recordings; `CardConfig` exposes them. The corner markers 46..49 are available for the C6 drift check but nothing consumes them yet.
+
+## D-067 2026-12-18 - TrackManager: association, One-Euro tuning, state machine (M2-09)
+
+**Context:** replaces the placeholder `TrackAssigner` (D-065.4). Plan 3.5: nearest+type association with 60 mm / 30 deg gates,
+One-Euro on x, y, unwrapped theta, states Appearing..Removed, Placed = variance < 1 mm / 0.5 deg over 300 ms, Occluded grace
+1.5 s, settled jitter <= 0.3 mm with <= 1 frame lag.
+**Decision:**
+1. **Association** per class/type (cards also by instance), against the pose predicted from the filtered velocity, greedy by
+   distance; books fold theta modulo 180. Channels are judged independently (depth-only or IR-only frames never make the other
+   channel's tracks "missing"). Ids are never reused.
+2. **One-Euro** (min cutoff 1 Hz, beta 0.1, derivative cutoff 3 Hz) with two additions: the derivative is taken against the
+   previous RAW sample (unbiased velocity for vx/vy), and a speed DEADBAND (25 mm/s, 15 deg/s): the derivative of a noisy signal
+   is never 0 and without the deadband it opened the cutoff (jitter 0.22 mm instead of 0.15 mm for 0.5 mm noise).
+3. **PLACED is a resting mode:** a slow low-pass (cutoff x 0.3, no speed term) on the median of the last 3 raw poses; leaving it
+   needs that median to move by 3 mm / 3 deg. Reason: with the plain filter one 3.9 deg outlier of a far-corner book (raw rms
+   1.3 deg) opened the filter and moved the output 1.5 deg. On entering PLACED the filters restart at the mean of the
+   300 ms window. Result: far-corner book angle error <= 0.9 deg filtered (raw worst 3.9 deg), position bias 1.3 mm (the depth
+   estimator's, not filterable).
+4. **States** as in plan 3.5 (details in architecture.md): stillness is counted from the first sighting, so a card put down at rest
+   is PLACED 300 ms after it appeared; MOVING/SETTLING decided by pose change within 100 ms; OCCLUDED immediately when a zone
+   covers the lost pose (the zone explains the miss), otherwise LIFTED after 3 uncovered missing frames (tolerates detector
+   dropouts and the 1-2 frame delay between the IR card loss and the depth arm blob); LIFTED is held 300 ms, then REMOVED is
+   reported in one snapshot and the track is deleted. A track lost before it left APPEARING is dropped silently.
+   Return from OCCLUDED/LIFTED keeps the id: PLACED if the pose is within 3 mm / 2 deg, else SETTLING.
+5. A card on a book is deliberately not fused with the book: two classes, two tracks (the card's pose is corrected for the book
+   height in the card channel, D-066.3).
+**Measured (synthetic harness, 30 fps):** card PLACED 300 ms after first sight; settled card jitter 0.002 mm, pose error 0.01 mm /
+0.01 deg; slide at 600 mm/s: steady-state lag 0.08 frames, vx 600 +- 1 mm/s; far-corner book jitter 0.15 mm; fusion 0.01 ms.
+**Consequences:** the filter tuning assumes the sim noise (depth 1 mm); real depth noise is larger and the thresholds
+(3 mm / 3 deg exit, deadbands) should be revisited with the first real S2 recordings. Replaces `TrackAssigner` in `TrackerCore`.
+
+## D-068 2026-12-18 - Synthetic harness (M2-14): IR renderer, scenarios, what it does not cover
+
+**Decision:** tests/synthetic holds the shared test tooling: `DepthRenderer` (moved from tests/SyntheticDepth.h), `IrRenderer`
+(through `TableFrame`/`Lens`: per-pixel ray LUT, 4x4 area sub-sampling with the local LUT Jacobian, exact card-plane / box-slab
+intersections so arms occlude cards and cards rest on books, vignette, optional additive "projected content" pattern, Gaussian
+blur and sensor noise), `Scenario` (keyframed objects, visibility, ground truth with card support height, `RenderFrame`,
+`WriteSession` for `ReplayFrameSource`). Glyph patterns come from OpenCV (`generateImageMarker`); detection in the tests is
+the production code, but `HarnessTests` also checks the renderer against OpenCV's own detector (corners within 0.4 px of the
+lens projection, 1.0 px at the far edge). Tests run in normal CI (ctest, ~20 s of scenario time with -j8).
+**Not covered:** calibration error (the same lens model renders and inverts), rolling-shutter/motion blur, real IR flood
+pattern and reflections, real depth noise structure (Gaussian + random dropouts only), printed-tile quiet-zone variation.
+Molds (M4) plug in by adding a `Kind` and a depth box/height-map primitive.
+
+## D-069 2026-12-18 - PMTrack C API v1 complete; C6 health check design (M2-10, M2-13)
+
+**Decision:** (1) All functions of docs/06 section 2 exist and are covered by behavioural tests; additions: `pmt_calib_health_check`,
+`PMT_CALIB_DRIFT_THRESHOLD_MM` (2 mm), `PMT_STATS_FLAG_CALIB_DRIFT`. The frozen layouts are unchanged: the 4 bytes at offset 60 of
+`pmt_stats_ex_t` are an anonymous union of `reserved` (v1 name) and `flags`, so the layout test is untouched; `pmt_stats_t` has no spare
+field and carries no flag. (2) `rig.table.cornerMarkersMm` (optional, schema field already existed) is parsed into
+`RigProfile::cornerMarkersMm`, entry i = marker id 46+i. (3) The drift is the maximum distance between the mean of the last 8 sightings
+of each marker (none older than 30 s device time) and its expected centre. It is evaluated automatically on the first sighting and about
+once a second, and on demand (`pmt_calib_health_check`, OSC `health`); a transition to > 2 mm logs a warning and sets the flag.
+Not measurable (no rig / no expected positions: PMT_ERROR_CALIBRATION; no marker seen yet: PMT_ERROR_DEVICE). (4) `deviceState` 3 = device
+lost / source failure (`IFrameSource::Failed()`); the live watchdog comes with M2-01.
+**Consequence:** a rigid shift of the whole table frame is detected; a pure scale error shows as drift too, but the check cannot tell them apart.
+
+## D-070 2026-12-18 - PMTrackService: OSC codec, security model, protocol details (M2-11)
+
+**Decision:** (1) Own OSC 1.0 codec (i, h, f, s, bundles, time tags), strict and bounded (no unknown tags, NUL padding enforced,
+nesting <= 4, <= 64 messages, <= 1400 B), fuzzed with 12k random/mutated packets plus 3k hostile datagrams against a live service.
+(2) Security: loopback-only sockets by default; remote needs `--allow-remote` + `--allow-ip`; source filtering on input; IPv4
+literals only (no DNS); command whitelist, 20 commands/s, no command carries a path. (3) Split bundles: every bundle repeats `/pm/v1/frame`
+with the same seq/timestamp and the TOTAL objectCount (tech lead decision; the frozen tags have no part index); receivers complete a
+snapshot by counting distinct trackIds. (4) The service links `pmtrack_core` and uses the snapshot observer, so each snapshot is
+sent from the perception thread as one bundle (no polling). (5) Additions to docs/06 (to be recorded there by the owner of that file):
+`/pm/v1/health f i`, command `acquire_device`, deviceState 3. The 1 Hz stats message is the heartbeat.
+(6) `release_device` for a replay stops it (restart = from the beginning), after sending an empty frame. (7) `TrackerCore` catalogue is a
+shared_ptr with a generation counter so `reload_catalog` rebuilds the perception path on the next frame (tracks restart).

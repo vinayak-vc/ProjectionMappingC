@@ -39,16 +39,17 @@ Maintain:
 
 Three git repos are in play:
 
-1. **SDK repo** — this repo (`C:/UnrealProject/ProjectionMapping`), branch `release-management`.
+1. **SDK repo** — this repo (`C:/Unity/ProjectionMappingC`), branch `main`.
    Holds all C++ core + the Unity package source (`bindings/unity/com.viitorx.pmsdk`) + docs.
    Commit here normally; this is where ~all engineering lives.
-2. **Unity base project** — `C:/Unity/ProjectionMapping-base-project`. A reusable **template**;
-   **never commit to it**. It references the SDK package via a `file:` path in
-   `Packages/manifest.json`. Its branch may change (Unity-version-named branches) — expected.
-3. **Nested game repo** — `.../ProjectionMapping-base-project/Assets/Games/ProjectionMapping-unity`
-   (its own `.git`, remote `ProjectionMapping-unity`). Holds scenes, scripts, and the deployed
-   `Plugins/Mapping/ProjectionMappingSDK.dll`. **Always commit and push this one** after
-   Unity-side changes.
+2. **Unity host project** — `C:/Unity/Multi Projector` (Unity 6000.3.9f1, URP). It references
+   the SDK packages via `file:` paths in `Packages/manifest.json`. **Never commit to it.**
+   Its branch may change — expected.
+3. **Nested game repos** — live in `C:/Unity/Multi Projector/Assets/Games/`, each with its own `.git`:
+   - `ProjectionMapping-unity` (remote `ProjectionMapping-unity`): scenes, scripts, and the
+     deployed `Plugins/Mapping/ProjectionMappingSDK.dll`.
+   - `PMArtGen` (remote `vinayak-vc/PMArtGen-unity`).
+   **Always commit and push the nested repos** after Unity-side changes.
 
 Generated demo assets (`Assets/PMSDKDemo/`) are regenerable via
 `Tools > Projection Mapping > Generate Demo Scene`; if they go missing, regenerate.

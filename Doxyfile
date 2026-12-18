@@ -7,7 +7,7 @@ ALLOW_UNICODE_NAMES    = YES
 OUTPUT_LANGUAGE        = English
 
 # Input configuration
-INPUT                  = include/PMSDK docs/api.md
+INPUT                  = include/PMSDK include/PMTrack/C_API docs/api.md
 RECURSIVE              = YES
 EXCLUDE_SYMLINKS       = NO
 USE_MDFILE_AS_MAINPAGE = docs/api.md

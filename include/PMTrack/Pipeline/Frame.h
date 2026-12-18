@@ -61,6 +61,11 @@ public:
      *        speed): the capture thread then waits for a free ring slot. Default false (live).
      */
     virtual bool Lossless() const { return false; }
+    /**
+     * @brief True if Read() returned false because the source failed (device lost / unrecoverable read
+     *        error) rather than ended or was closed. The tracker then reports deviceState 3.
+     */
+    virtual bool Failed() const noexcept { return false; }
 };
 
 } // namespace pmt

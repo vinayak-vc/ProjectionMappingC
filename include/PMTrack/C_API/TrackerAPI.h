@@ -93,7 +93,7 @@ PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t*
 
 /**
  * @brief Copy the current statistics (fps, perception time and latency medians, drops, device state).
- * @param out Destination (required). Thread-safe. deviceState: 0 stopped/not started, 1 running, 2 replay ended.
+ * @param out Destination (required). Thread-safe. deviceState: 0 stopped/not started, 1 running, 2 replay ended (source exhausted), 3 device lost / source failure.
  */
 PMTRACK_API pmt_status_t pmt_tracker_get_stats(pmt_tracker_t* t, pmt_stats_t* out);
 

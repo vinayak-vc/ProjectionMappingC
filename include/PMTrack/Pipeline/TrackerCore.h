@@ -55,8 +55,11 @@ public:
     Result ReloadRig(pmt_status_t* status);
     /** @brief Current rig context, or null if none configured. */
     std::shared_ptr<const RigContext> rig() const;
-    /** @brief Loaded catalogue, or null if none configured. */
-    const Catalog* catalog() const noexcept { return catalog_.get(); }
+    /** @brief Reload the catalogue from the configured cataloguePath; the old one stays active on failure.
+     *         The perception path is rebuilt on the next frame (tracks restart). */
+    Result ReloadCatalog(pmt_status_t* status);
+    /** @brief Loaded catalogue (shared: stays valid across a reload), or null if none configured. */
+    std::shared_ptr<const Catalog> catalog() const;
 
     /** @brief Called on the perception thread right after each snapshot is published. */
     using SnapshotObserver = std::function<void(int64_t seq, int64_t deviceTimestampUs,
@@ -140,7 +143,11 @@ private:
     pmt_config_t cfg_;
     std::shared_ptr<const RigContext> rig_;
     mutable std::mutex rigMutex_;
-    std::unique_ptr<Catalog> catalog_;
+    std::shared_ptr<const Catalog> catalog_;
+    mutable std::mutex catalogMutex_;
+    std::atomic<int> catalogGen_{0};
+    int percCatalogGen_ = -1;                      ///< Perception thread: generation the depth/card path was built with.
+    std::shared_ptr<const Catalog> percCatalog_;   ///< ... and the catalogue it points into.
 
     std::mutex lifecycleMutex_;
     std::atomic<bool> running_{false};
@@ -148,7 +155,7 @@ private:
     std::unique_ptr<FrameRing> ring_;
     std::thread capture_, perception_;
     std::atomic<int64_t> captured_{0}, processed_{0};
-    std::atomic<bool> sourceEnded_{false};
+    std::atomic<bool> sourceEnded_{false}, sourceFailed_{false};
     std::mutex recMutex_;
     std::shared_ptr<SessionRecorder> recorder_;
 

@@ -1,0 +1,60 @@
+{
+  "schema": "pmartgen.object/1",
+  "typeId": "card.target",
+  "class": "card",
+  "displayName": "Target (A)",
+  "status": "draft",
+  "sizeMm": [
+    100,
+    100
+  ],
+  "heightMm": 0.5,
+  "glyph": {
+    "dictionary": "aruco-4x4-50",
+    "glyphSizeMm": 80,
+    "ids": {
+      "20": {
+        "team": -1,
+        "instance": 0
+      },
+      "21": {
+        "team": -1,
+        "instance": 1
+      },
+      "22": {
+        "team": -1,
+        "instance": 2
+      },
+      "23": {
+        "team": -1,
+        "instance": 3
+      },
+      "24": {
+        "team": -1,
+        "instance": 4
+      }
+    }
+  },
+  "outline": [
+    [
+      -50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      -50.0
+    ],
+    [
+      50.0,
+      50.0
+    ],
+    [
+      -50.0,
+      50.0
+    ]
+  ],
+  "model": null,
+  "symmetry": "none",
+  "canonicalX": "glyph up = +Y; +X to the right of the glyph",
+  "notes": "Provisional (D-21). 100 mm tile, 80 mm glyph + quiet zone. Liquid: vortex. Game: ships attack it."
+}

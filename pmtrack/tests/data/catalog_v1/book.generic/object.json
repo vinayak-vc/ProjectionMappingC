@@ -1,0 +1,48 @@
+{
+  "schema": "pmartgen.object/1",
+  "typeId": "book.generic",
+  "class": "book",
+  "displayName": "Book",
+  "status": "draft",
+  "sizeMm": [
+    210,
+    150
+  ],
+  "sizeRangeMm": {
+    "min": [
+      120,
+      90
+    ],
+    "max": [
+      320,
+      240
+    ]
+  },
+  "heightMm": 30,
+  "heightRangeMm": [
+    15,
+    60
+  ],
+  "outline": [
+    [
+      -105.0,
+      -75.0
+    ],
+    [
+      105.0,
+      -75.0
+    ],
+    [
+      105.0,
+      75.0
+    ],
+    [
+      -105.0,
+      75.0
+    ]
+  ],
+  "model": null,
+  "symmetry": "c2",
+  "canonicalX": "long edge",
+  "notes": "Provisional (D-21, D-12). Depth-only detection; theta mod 180. Liquid: freeze."
+}

@@ -940,3 +940,55 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Hardware: Calibrate projector + Calibrate selected skin with D-059; check baseline vs tape and the grid photo
 - [ ] Outer margin of a skin (no camera samples) is extrapolated and can look wavy - decide: keep, or clip to the measured area
 - [ ] Idea from user: two cameras (left / right, overlapping centre) - not designed yet
+
+## PMTrack skeleton (M1-07, 2026-12-17, D-060)
+
+- [x] `PMTRACK_BUILD` option + `pmtrack/` module (target `pmtrack` -> `PMTrackSDK`), stdlib only
+- [x] C API headers `include/PMTrack/C_API/{Types.h,TrackerAPI.h}` (+ `Core/Export.h`, `Core/Version.h`)
+- [x] Stub implementation: version, last error, config default/validate, create/destroy, stub start/stop/get_objects/get_stats
+- [x] GoogleTest suite `pmtrack_tests` (API behaviour + struct layout pins), 18 tests
+- [x] `.github/workflows/ci.yml`: matrix configures with `-DPMTRACK_BUILD=ON`
+- [ ] CI run on win/linux/mac (needs a push; unverified)
+- [ ] Next: M2-02 threading + double-buffered snapshots; device source (DepthAI) card
+
+## PMTrack core (M1-08, M2-02, M2-08, M2-12; 2026-12-18, D-061)
+
+- [x] M1-08: rig profile loader (`pmt::RigProfile`), header-only `pmt::Lens`, `TableFrame`, `ReadabilityMap`; `rigProfilePath` wired into create; `pmt_tracker_reload_rig`
+- [x] M2-02: `IFrameSource` + `SyntheticFrameSource`, 3-slot drop-oldest `FrameRing`, capture + perception threads, double-buffered `SnapshotBuffer`, `StatsCollector` (fps, p50/p95, latency, drops), no per-frame allocation (tested)
+- [x] M2-12: `pmt::log` + rotating daily file sink (7 days, default `logs/`), `pmt_log_configure`/`pmt_log_set_callback`, `pmt_tracker_copy_debug_image`, `pmt_tracker_get_stats_ex`
+- [x] M2-08: `pmt::Catalog::LoadDir`, glyph map, `pmtrack_catalog_check` tool (ctest: v1 passes, 3 broken samples fail), `cataloguePath` wired into create
+- [ ] M2-01: live OAK device source (start still returns PMT_ERROR_DEVICE "live device not implemented (M2-01)")
+- [ ] Calibrate the readability map with measured S1 data (plan C5); real perception replaces the placeholder in `TrackerCore::Process`
+- [ ] C# binding: add the new functions (stats_ex, copy_debug_image, reload_rig, log_*)
+
+## PMTrack replay and depth perception (M2-03..M2-06; 2026-12-18, D-063..D-065; branch feat/pmtrack-perception)
+
+- [x] M2-03: `SessionReader`/`SessionWriter` (format v1), `ReplayFrameSource` (timed / fast lossless / loop), `SessionRecorder`, `pmt_record_start/stop`, `deviceState` 2 = replay finished; tests: bit-exact read of a Python-written session, round trip, recorded synthetic session replays identically, deterministic replay
+- [x] M2-04: `DepthChannel` (ray LUT, 4 mm height map, 3-frame median, hole fill, threshold, morphology, components, oriented rectangle, sample-based pose); 4.3 ms per 1280x800 frame
+- [x] M2-05: `ClassifyArms` + `OcclusionZone`, exposed through `TrackerCore::LastPerception()`; OCCLUDED hold in the placeholder tracker
+- [x] M2-06: `BookFitter` (+ catalogue size/height ranges), `IObjectFitter` extension point, `DepthPerception`, `TrackAssigner` placeholder; real depth path wired into `TrackerCore` when a rig matches the frame size
+- [x] `pmtrack_replay` tool (+ optional `pmtrack_replay_smoke` ctest) and a synthetic depth renderer for tests (`tests/SyntheticDepth.h`)
+- [ ] First real table recording: check the rectified-intrinsics approximation (D-065.1) and the plane (C1)
+- [x] M2-07 fusion tracker, glyph channel: done on feat/pmtrack-tracking, see below; mold fitter (M4) still open
+- [ ] C# binding: `pmt_record_start/stop`, `deviceState == 2`
+
+## PMTrack card channel, tracking, synthetic harness (M2-07, M2-09, M2-14; 2026-12-18, D-066..D-068; branch feat/pmtrack-tracking)
+
+- [x] M2-14: synthetic harness `pmtrack/tests/synthetic` (`IrRenderer` through the real CAM_B lens, `Scenario` builder with motion/visibility/occluding arms/cards on books, `WriteSession`), self-tests `HarnessTests`; `SyntheticDepth.h` moved there
+- [x] M2-07: `CardChannel` (ArUco 4x4_50 + sub-pixel edge-fit pose on the table plane, size check +-15 %, catalogue mapping, corner markers 46..49 separate, full frame every 2nd frame + ROI, support height from the depth height map); 4.4 ms full / 2.0 ms ROI frame; centre 0.04 mm / 0.09 deg, mid 0.08 mm / 0.15 deg, edge 0.29 mm / 0.36 deg (synthetic)
+- [x] M2-09: `TrackManager` + `OneEuro` (replace `TrackAssigner`, removed), full state machine incl. OCCLUDED / LIFTED / REMOVED, unit test for every transition + 6 scenario tests + 3 end-to-end replay tests through `TrackerCore`
+- [x] `TrackerCore::ProcessRealPath`: depth and cards per frame, IR-only / depth-only frames supported; `PerceptionSummary` card fields + `cornerMarkers`
+- [ ] First real S2 recording: retune card `threshConstant` / refinement window and tracker thresholds for real blur and depth noise (D-066/D-067 consequences)
+- [x] C6 health check: done in M2-13 (below)
+- [ ] Mold fitter (M4) as an `IObjectFitter` + harness `Kind::Mold`
+- [ ] C# binding: nothing new in the C ABI (struct layouts unchanged); states LIFTED/REMOVED now occur in snapshots
+
+## PMTrack service, full C API, health check (M2-10, M2-11, M2-13; 2026-12-18, D-069/D-070; branch feat/pmtrack-service)
+
+- [x] M2-13: C6 corner-marker drift (`RigProfile::cornerMarkersMm`, `TrackerCore::HealthCheck`, `pmt_calib_health_check`, stats_ex flag); 0 mm -> 0.4 mm measured, 5 mm shift -> 5 +- 0.5 mm flagged
+- [x] M2-10: full C API verified by tests (objects, stats, images, reload_rig, record, latest_seq), Doxygen on every function, `pmtrack/README.md`
+- [x] M2-11: `PMTrackService.exe` (CLI, localhost-only, allowlist for remote, OSC v1 out/in, validation, exit codes), `PMTrackOscDump`, OSC codec + 12k fuzz test, e2e UDP tests
+- [x] `deviceState` 3 = device lost (hook `IFrameSource::Failed`), `reload_catalog` in `TrackerCore`
+- [ ] M2-01 live OAK source (sets deviceState 3 on unplug; owner's DepthAI decision pending)
+- [ ] Record `/pm/v1/health`, `acquire_device`, deviceState 3 in PMArtGen docs/06 (additions)
+- [ ] CI on Linux/macOS (service compiles via `#ifdef`, not verified here)

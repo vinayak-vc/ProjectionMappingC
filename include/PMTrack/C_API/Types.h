@@ -80,7 +80,8 @@ typedef struct {
  *
  * Layout (size 40, alignment 8): seq@0, deviceTimestampUs@8, perceptionMs@16, latencyMs@20,
  * depthFps@24, irFps@28, droppedFrames@32, deviceState@36. No padding.
- * deviceState: 0 = not started/stopped, 1 = running.
+ * deviceState: 0 = stopped/not started, 1 = running, 2 = replay ended (source exhausted),
+ * 3 = device lost / source failure.
  */
 typedef struct {
     int64_t seq;                        /**< Snapshot sequence number. */

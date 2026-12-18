@@ -32,6 +32,11 @@ Sources (`pmt_config_t::replayPath`): a session folder (optionally `"<dir>?fast,
 There are no events: poll `pmt_tracker_latest_seq` / `pmt_tracker_get_objects` and diff snapshots per
 `trackId`; a lost sample never loses an event.
 
+### Device state
+
+`pmt_stats_t::deviceState` (and `/pm/v1/stats`): 0 = stopped/not started, 1 = running, 2 = replay ended
+(source exhausted), 3 = device lost / source failure (the live watchdog arrives with M2-01).
+
 ### Health check (C6)
 
 `pmt_calib_health_check(t, &driftMm)` compares the corner markers (ids 46..49) seen by the card channel

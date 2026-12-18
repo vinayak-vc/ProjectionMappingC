@@ -86,7 +86,7 @@ Result TrackerCore::Init(pmt_status_t* status) {
         rig_ = std::move(ctx);
     }
     if (cfg_.cataloguePath[0] != '\0') {
-        auto cat = std::make_unique<Catalog>();
+        auto cat = std::make_shared<Catalog>();
         Result r = Catalog::LoadDir(cfg_.cataloguePath, cat.get());
         if (!r) {
             *status = PMT_ERROR_IO;
@@ -98,8 +98,37 @@ Result TrackerCore::Init(pmt_status_t* status) {
             log::Info("catalogue loaded: " + std::to_string(cat->types().size()) + " types, " +
                       std::to_string(cat->glyphCount()) + " glyph ids");
         }
+        std::lock_guard<std::mutex> lock(catalogMutex_);
         catalog_ = std::move(cat);
+        catalogGen_.fetch_add(1);
     }
+    return Result::Ok();
+}
+
+std::shared_ptr<const Catalog> TrackerCore::catalog() const {
+    std::lock_guard<std::mutex> lock(catalogMutex_);
+    return catalog_;
+}
+
+Result TrackerCore::ReloadCatalog(pmt_status_t* status) {
+    if (cfg_.cataloguePath[0] == '\0') {
+        *status = PMT_ERROR_IO;
+        return Result::Fail("no catalogue configured (cataloguePath is empty)");
+    }
+    auto cat = std::make_shared<Catalog>();
+    Result r = Catalog::LoadDir(cfg_.cataloguePath, cat.get());
+    if (!r) {
+        *status = PMT_ERROR_IO;
+        if (log::Enabled(pmsdk::LogLevel::Error))
+            log::Error("catalogue reload failed, keeping previous catalogue: " + r.message);
+        return r;
+    }
+    if (log::Enabled(pmsdk::LogLevel::Info))
+        log::Info("catalogue reloaded: " + std::to_string(cat->types().size()) + " types, " +
+                  std::to_string(cat->glyphCount()) + " glyph ids");
+    std::lock_guard<std::mutex> lock(catalogMutex_);
+    catalog_ = std::move(cat);
+    catalogGen_.fetch_add(1);
     return Result::Ok();
 }
 
@@ -182,6 +211,7 @@ Result TrackerCore::Start(pmt_status_t* status) {
     captured_.store(0);
     processed_.store(0);
     sourceEnded_.store(false);
+    sourceFailed_.store(false);
     runFrames_ = 0;
     lastState_.fill(-1);
     objectCount_ = 0;
@@ -258,13 +288,21 @@ void TrackerCore::CaptureLoop() {
         ring_->CommitWrite(f);
         stats_.SetDropped(ring_->dropped());
     }
+    if (source_->Failed()) {
+        // Device lost / source failure: deviceState 3 (the watchdog and reconnect arrive with M2-01).
+        sourceFailed_.store(true, std::memory_order_release);
+        stats_.SetDeviceState(3);
+        if (log::Enabled(pmsdk::LogLevel::Error))
+            log::Error("frame source failed: " + source_->Describe());
+    }
     sourceEnded_.store(true, std::memory_order_release);
     CheckFinished();
 }
 
 // Device state 2 = the source ended (end of a replay) and every captured frame was processed.
 void TrackerCore::CheckFinished() {
-    if (!sourceEnded_.load(std::memory_order_acquire) || !running_.load())
+    if (!sourceEnded_.load(std::memory_order_acquire) || !running_.load() ||
+        sourceFailed_.load(std::memory_order_acquire))
         return;
     if (processed_.load(std::memory_order_acquire) + ring_->dropped() >=
         captured_.load(std::memory_order_acquire))
@@ -302,11 +340,13 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
         }
         return false;
     }
-    if (perc_ && percRig_ == rig)
+    if (perc_ && percRig_ == rig && percCatalogGen_ == catalogGen_.load())
         return true;
     std::unique_ptr<DepthPerception> p;
+    const int gen = catalogGen_.load();
+    std::shared_ptr<const Catalog> catalogue = catalog();
     const int64_t t0 = SteadyNowUs();
-    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalog_.get(), {}, &p);
+    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalogue.get(), {}, &p);
     if (!r) {
         if (!percFailedLogged_ && log::Enabled(pmsdk::LogLevel::Error))
             log::Error("depth path unavailable: " + r.message);
@@ -315,9 +355,11 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
     }
     perc_ = std::move(p);
     percRig_ = rig;
+    percCatalog_ = catalogue;
+    percCatalogGen_ = gen;
     cards_.reset();
-    if (catalog_) {
-        Result cr = CardChannel::Create(rig->frame, catalog_.get(), {}, &cards_);
+    if (catalogue) {
+        Result cr = CardChannel::Create(rig->frame, catalogue.get(), {}, &cards_);
         if (!cr && log::Enabled(pmsdk::LogLevel::Warn))
             log::Warn("card channel unavailable: " + cr.message);
     }

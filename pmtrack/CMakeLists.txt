@@ -85,13 +85,17 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/OscTests.cpp
+        tests/ServiceTests.cpp
         tests/synthetic/IrRenderer.cpp
         tests/synthetic/Scenario.cpp)
     # The synthetic harness (tests/synthetic, M2-14) uses OpenCV directly (marker patterns, blur, noise).
     target_include_directories(pmtrack_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/synthetic)
-    target_link_libraries(pmtrack_tests PRIVATE pmtrack pmtrack_core nlohmann_json::nlohmann_json GTest::gtest_main
+    target_link_libraries(pmtrack_tests PRIVATE pmtrack pmtrack_core pmtrack_service_lib nlohmann_json::nlohmann_json GTest::gtest_main
         opencv_core opencv_imgproc opencv_objdetect)
-    target_compile_definitions(pmtrack_tests PRIVATE PMTRACK_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    target_compile_definitions(pmtrack_tests PRIVATE PMTRACK_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+        PMTRACK_SERVICE_EXE="$<TARGET_FILE:PMTrackService>")
+    add_dependencies(pmtrack_tests PMTrackService)
     pmsdk_apply_compiler_options(pmtrack_tests)
     include(GoogleTest)
     gtest_discover_tests(pmtrack_tests)
@@ -103,6 +107,28 @@ if(PMSDK_BUILD_TESTS)
         set_tests_properties(pmtrack_catalog_check_${bad} PROPERTIES WILL_FAIL TRUE)
     endforeach()
 endif()
+
+# --- PMTrackService (M2-11): out-of-process tracker, OSC v1 over UDP ---
+add_library(pmtrack_service_lib STATIC
+    service/Osc.cpp
+    service/Net.cpp
+    service/Protocol.cpp
+    service/ServiceConfig.cpp
+    service/Service.cpp)
+target_include_directories(pmtrack_service_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/service)
+target_link_libraries(pmtrack_service_lib PUBLIC pmtrack_core)
+if(WIN32)
+    target_link_libraries(pmtrack_service_lib PUBLIC ws2_32)
+endif()
+pmsdk_apply_compiler_options(pmtrack_service_lib)
+
+add_executable(PMTrackService service/main.cpp)
+target_link_libraries(PMTrackService PRIVATE pmtrack_service_lib)
+pmsdk_apply_compiler_options(PMTrackService)
+
+add_executable(PMTrackOscDump service/osc_dump.cpp)
+target_link_libraries(PMTrackOscDump PRIVATE pmtrack_service_lib)
+pmsdk_apply_compiler_options(PMTrackOscDump)
 
 # --- Tools ---
 add_executable(pmtrack_catalog_check tools/catalog_check.cpp)
@@ -125,7 +151,7 @@ endif()
 
 # --- Install (independent package export) ---
 include(GNUInstallDirs)
-install(TARGETS pmtrack pmtrack_catalog_check
+install(TARGETS pmtrack pmtrack_catalog_check PMTrackService
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})

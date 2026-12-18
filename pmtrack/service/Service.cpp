@@ -384,7 +384,9 @@ int Service::Run() {
             }
             if (now >= nextStats) {
                 nextStats += std::chrono::milliseconds(o.statsIntervalMs);
-                sendMsg(proto::MakeStats(s.core->Stats()));
+                const StatsReport sr = s.core->Stats();
+                sendMsg(proto::MakeStats(sr));
+                sendMsg(proto::MakeStatus(sr.calibFlags));
                 sendHealth();
             }
             // Health check at start (C6): once as soon as a corner marker was seen, or give up after 10 s.

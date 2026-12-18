@@ -24,6 +24,7 @@
 #include "PMTrack/Perception/DepthPerception.h"
 #include "PMTrack/Perception/CardChannel.h"
 #include "PMTrack/Pipeline/FrameRing.h"
+#include "PMTrack/Pipeline/HealthMonitor.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
 #include "PMTrack/Pipeline/StatsCollector.h"
 #include "PMTrack/Record/SessionRecorder.h"
@@ -116,6 +117,10 @@ public:
 
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
     StatsReport Stats() const;
+    /** @brief Thresholds of the health flags (LowDepth, Overload); call before Start(). Tests and tools only. */
+    void SetHealthConfig(const HealthConfig& cfg) { health_.Configure(cfg); }
+    /** @brief Frames whose glyph detection was skipped because perception was overloaded (this run). */
+    int64_t cardFramesSkipped() const noexcept { return cardFramesSkipped_.load(); }
     /** @brief See pmt_tracker_copy_debug_image. */
     pmt_status_t CopyDebugImage(int32_t which, uint8_t* buf, size_t cap, int32_t* w, int32_t* h,
                                 std::string* msg) const;
@@ -190,6 +195,8 @@ private:
     int driftEvery_ = 0;                          ///< Perception thread: frames since the last automatic evaluation.
     std::atomic<int> driftState_{0};              ///< 0 unknown, 1 ok, 2 drift flagged.
     std::atomic<float> driftMm_{-1.0f};
+    HealthMonitor health_;                        ///< LowDepth / Overload flags (perception thread writes).
+    std::atomic<int64_t> cardFramesSkipped_{0};   ///< Frames whose glyph detection was skipped under overload.
 
     mutable std::mutex debugMutex_;
     DebugSet debugPub_, debugScratch_;

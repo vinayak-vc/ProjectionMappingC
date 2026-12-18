@@ -36,6 +36,7 @@ Message MakeStats(const StatsReport& r) {
 }
 
 Message MakeHealth(float driftMm, bool flagged) { return {kHealth, {Arg::Float(driftMm), Arg::Int(flagged ? 1 : 0)}}; }
+Message MakeStatus(int32_t flags) { return {kStatus, {Arg::Int(flags)}}; }
 Message MakeCmd(const std::string& cmd) { return {kCmd, {Arg::Str(cmd)}}; }
 
 std::vector<std::vector<uint8_t>> BuildSnapshotBundles(int64_t seq, int64_t ts, const pmt_object_t* objs,
@@ -124,6 +125,13 @@ bool ParseHealth(const Message& m, float* d, int32_t* f) {
         return false;
     *d = m.args[0].f;
     *f = m.args[1].i;
+    return true;
+}
+
+bool ParseStatus(const Message& m, int32_t* flags) {
+    if (!Is(m, kStatus, "i"))
+        return false;
+    *flags = m.args[0].i;
     return true;
 }
 

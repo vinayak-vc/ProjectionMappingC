@@ -1,5 +1,11 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M7-02 / M7-03 service side (branch feat/m2-01-oak-source, D-075, PMArtGen cards BT-68 / BT-69)
+
+**What**: `include/PMTrack/Pipeline/HealthMonitor.h` (low-depth and overload flags), `DepthChannel::ValidCellRatio`, TrackerCore wiring (glyph detection every second frame under overload, flags in stats), OSC `/pm/v1/status i`, tests `FaultTests.cpp` + overload tests in `ServiceTests.cpp`; kiosk supervisor `pmtrack/tools/kiosk` (README, sample config, installer for a per-user logon task, self-test).
+**Verified**: ctest 443/443; fault tests 5x; `powershell -File pmtrack/tools/kiosk/Test-PMTrackKiosk.ps1` 39/39; supervisor with the real service (ready detection, restart after kill, fatal stop on a corrupt rig, paths with spaces).
+**Not done**: Unity banners for the new flags and service restarts (new card M7-03u, Unity side); cold boot on the kiosk PC; the installer was not run here (it registers a logon task). PMArtGen docs/06 needs the additive `/pm/v1/status` line.
+
 ## 2026-12-18: M4-03 mold matcher (branch feat/m2-01-oak-source, D-074, PMArtGen card BT-55)
 
 **What**: `include/PMTrack/Perception/MoldFit.h`, `pmtrack/src/Perception/MoldFit.cpp`, `IObjectFitter::FitWithMap` + `HeightMapView` (ObjectFit.h), `DepthPerception` builds the mold fitter (first) from the catalogue, `TemplateOptions::writeCache`, tests `MoldFitTests.cpp` (11). ctest 434/434.

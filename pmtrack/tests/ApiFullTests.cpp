@@ -114,7 +114,10 @@ TEST(PMTrackApiFull, ObjectsStatsAndImagesFromAReplay) {
     EXPECT_EQ(ex.objectCount, 2);
     EXPECT_GE(ex.perceptionP95Ms, ex.perceptionP50Ms);
     EXPECT_GE(ex.latencyP95Ms, ex.latencyP50Ms);
-    EXPECT_EQ(ex.flags, 0);
+    // Drift is not flagged on this replay. The load flags (low depth, overload) depend on the machine, e.g. a busy CI
+    // box can legitimately exceed the perception budget, so only the known bits are checked.
+    EXPECT_EQ(ex.flags & PMT_STATS_FLAG_CALIB_DRIFT, 0);
+    EXPECT_EQ(ex.flags & ~(PMT_STATS_FLAG_CALIB_DRIFT | PMT_STATS_FLAG_LOW_DEPTH | PMT_STATS_FLAG_OVERLOAD), 0);
 
     // Debug images.
     int32_t w = 0, h = 0;

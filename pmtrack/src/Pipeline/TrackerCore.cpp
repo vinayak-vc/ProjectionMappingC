@@ -239,8 +239,11 @@ Result TrackerCore::Start(pmt_status_t* status) {
     }
     driftEvery_ = 0;
     driftState_.store(0);
+    health_.Reset();
+    cardFramesSkipped_.store(0);
     driftMm_.store(-1.0f);
     source_ = std::move(src);
+    health_.SetOverloadEnabled(!source_->Lossless()); // a fast replay must stay deterministic
     percFailedLogged_ = false;
     (void)EnsurePerception(w, h); // build the ray LUT now (about 0.3 s) instead of on the first frame
     stats_.SetDeviceState(1);
@@ -413,9 +416,22 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     static const std::vector<ObjectCandidate> kNoCands;
     static const std::vector<OcclusionZone> kNoZones;
     const bool depthRan = f.hasDepth;
-    const bool cardsRan = f.hasIr && cards_ != nullptr;
-    if (depthRan)
+    // Under overload (p95 over budget) glyph detection runs on every second frame; the tracker copes with a
+    // channel that did not run (plan section 8).
+    const bool skipCards = health_.SkipCardsThisFrame(runFrames_);
+    if (skipCards && f.hasIr && cards_ != nullptr)
+        cardFramesSkipped_.fetch_add(1, std::memory_order_relaxed);
+    const bool cardsRan = f.hasIr && cards_ != nullptr && !skipCards;
+    if (depthRan) {
         perc_->Process(f.depthMm.data(), f.width, f.height, &pframe_);
+        if (health_.OnDepthRatio(perc_->channel().ValidCellRatio()) && log::Enabled(pmsdk::LogLevel::Warn)) {
+            if (health_.LowDepth())
+                log::Warn("depth data covers only " + std::to_string(static_cast<int>(health_.depthRatio() * 100.0)) +
+                          " % of the play area (sunlight or IR flooding?)");
+            else
+                log::Info("depth coverage recovered");
+        }
+    }
     if (cardsRan) {
         if (!cards_->Process(f.ir.data(), f.width, f.height, &perc_->channel(), &cframe_))
             cframe_ = CardFrame{};
@@ -491,6 +507,16 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
                                    cardsRan ? cframe_.cards : kNoCands, cardsRan,
                                    depthRan ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
                                    static_cast<int>(objects_.size()));
+    if (health_.ShouldEvaluate(runFrames_)) {
+        const StatsReport hr = stats_.Report(SteadyNowUs());
+        if (health_.EvaluateOverload(runFrames_, static_cast<double>(hr.perceptionP95Ms)) && log::Enabled(pmsdk::LogLevel::Warn)) {
+            if (health_.Overloaded())
+                log::Warn("perception overloaded (p95 " + std::to_string(hr.perceptionP95Ms) +
+                          " ms): glyph detection now runs on every second frame");
+            else
+                log::Info("perception load back within budget");
+        }
+    }
     // Debug log of every state transition (plan 3.9).
     if (log::Enabled(pmsdk::LogLevel::Debug)) {
         std::map<int, int> now;
@@ -669,7 +695,7 @@ Result TrackerCore::StopRecordingLocked() {
 StatsReport TrackerCore::Stats() const {
     StatsReport r = stats_.Report(SteadyNowUs());
     r.calibDriftMm = driftMm_.load();
-    r.calibFlags = driftState_.load() == 2 ? PMT_STATS_FLAG_CALIB_DRIFT : 0;
+    r.calibFlags = (driftState_.load() == 2 ? PMT_STATS_FLAG_CALIB_DRIFT : 0) | health_.Flags();
     return r;
 }
 

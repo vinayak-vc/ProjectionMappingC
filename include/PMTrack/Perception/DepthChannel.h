@@ -116,6 +116,9 @@ public:
     /** @brief Grey debug image: 4 levels per mm above the table (0 for no data), saturating at 255. */
     void RenderHeightImage(uint8_t* out) const;
 
+    /** @brief Share (0..1) of the play-area cells that hold data in the last frame; 1 if the area is empty. */
+    double ValidCellRatio() const noexcept;
+
     /** @brief Table mm of the centre of grid cell (ix, iy). */
     Vec2 CellCentre(double ix, double iy) const noexcept;
 

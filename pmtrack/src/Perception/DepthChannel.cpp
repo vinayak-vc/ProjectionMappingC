@@ -213,6 +213,19 @@ Vec2 DepthChannel::origin() const noexcept {
 const std::vector<float>& DepthChannel::heightMap() const noexcept {
     return impl_->height;
 }
+double DepthChannel::ValidCellRatio() const noexcept {
+    const Impl& m = *impl_;
+    size_t inside = 0, valid = 0;
+    const size_t n = std::min(m.inside.size(), m.height.size());
+    for (size_t i = 0; i < n; ++i) {
+        if (m.inside[i] == 0)
+            continue;
+        ++inside;
+        if (m.height[i] == m.height[i]) // not NaN
+            ++valid;
+    }
+    return inside == 0 ? 1.0 : static_cast<double>(valid) / static_cast<double>(inside);
+}
 Vec2 DepthChannel::CellCentre(double ix, double iy) const noexcept {
     return {impl_->x0 + (ix + 0.5) * impl_->cfg.cellMm, impl_->y0 + (iy + 0.5) * impl_->cfg.cellMm};
 }

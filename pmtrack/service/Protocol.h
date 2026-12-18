@@ -8,6 +8,7 @@
  *   /pm/v1/stats  h h f f f f i i             as pmt_stats_t
  *   /pm/v1/cmd    s                           app -> PMTrack
  * Additive (not in the frozen table): /pm/v1/health f i   driftMm (-1 = unknown), flag (1 = above 2 mm).
+ * Additive: /pm/v1/status i   flag bits sent with every stats message: 1 calibration drift, 2 low depth coverage, 4 overload.
  */
 #pragma once
 
@@ -27,6 +28,7 @@ constexpr const char* kObj = "/pm/v1/obj";
 constexpr const char* kStats = "/pm/v1/stats";
 constexpr const char* kCmd = "/pm/v1/cmd";
 constexpr const char* kHealth = "/pm/v1/health";
+constexpr const char* kStatus = "/pm/v1/status";
 constexpr int kProtocolVersion = 1;
 
 osc::Message MakeHello(const std::string& sdkVersion, const std::string& rigId);
@@ -34,6 +36,8 @@ osc::Message MakeFrame(int64_t seq, int64_t deviceTimestampUs, int32_t objectCou
 osc::Message MakeObj(const pmt_object_t& o);
 osc::Message MakeStats(const StatsReport& r);
 osc::Message MakeHealth(float driftMm, bool flagged);
+/** @brief Additive: /pm/v1/status i  PMT_STATS_FLAG_* bits (1 calibration drift, 2 low depth coverage, 4 overload); sent with every stats message. */
+osc::Message MakeStatus(int32_t flags);
 
 /**
  * @brief Encode one snapshot as bundles of at most @p maxSize bytes. Every bundle starts with the
@@ -52,6 +56,7 @@ bool ParseObj(const osc::Message& m, pmt_object_t* o);
 bool ParseStats(const osc::Message& m, pmt_stats_t* s);
 bool ParseHello(const osc::Message& m, std::string* version, int32_t* protocol, std::string* rigId);
 bool ParseHealth(const osc::Message& m, float* driftMm, int32_t* flagged);
+bool ParseStatus(const osc::Message& m, int32_t* flags);
 /** @brief /pm/v1/cmd with a single string argument. */
 bool ParseCmd(const osc::Message& m, std::string* cmd);
 osc::Message MakeCmd(const std::string& cmd);

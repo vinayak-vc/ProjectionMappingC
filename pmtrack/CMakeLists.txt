@@ -88,6 +88,7 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/FaultTests.cpp
         tests/MoldFitTests.cpp
         tests/MoldTemplateTests.cpp
         tests/OakFrameSourceTests.cpp

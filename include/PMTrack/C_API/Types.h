@@ -123,6 +123,10 @@ typedef struct {
 
 /** @brief pmt_stats_ex_t::flags bit 0: the C6 health check measured corner-marker drift above PMT_CALIB_DRIFT_THRESHOLD_MM. */
 #define PMT_STATS_FLAG_CALIB_DRIFT 1
+/** @brief Less than 60 % of the play-area cells have depth data (sunlight / IR flooding). Additive (M7-03). */
+#define PMT_STATS_FLAG_LOW_DEPTH 2
+/** @brief Perception p95 above its budget; glyph detection runs on every second frame. Additive (M7-03). */
+#define PMT_STATS_FLAG_OVERLOAD 4
 /** @brief Corner-marker drift (mm) above which the rig counts as bumped and recalibration is advised (plan 3.4, C6). */
 #define PMT_CALIB_DRIFT_THRESHOLD_MM 2.0f
 

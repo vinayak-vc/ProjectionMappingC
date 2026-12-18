@@ -1,0 +1,12 @@
+{
+  "serviceExe": "C:\\PMTrack\\PMTrackService.exe",
+  "serviceArgs": ["--rig", "C:\\PMTrack\\rig_calibration.json", "--catalog", "C:\\PMTrack\\content\\objects", "--osc-out", "127.0.0.1:9100"],
+  "appExe": "C:\\PMTrack\\PMArtGen\\PMArtGen.exe",
+  "appArgs": [],
+  "logDir": "C:\\PMTrack\\logs",
+  "readyTimeoutSec": 30,
+  "restartBaseSec": 1,
+  "restartMaxSec": 30,
+  "maxRestartsPerHour": 20,
+  "backoffResetSec": 120
+}

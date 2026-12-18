@@ -1004,3 +1004,6 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Editor UI / wizard calling C1-C4 (PMTrack calibration wizard, PMArtGen M1)
 - [x] M4-02: STL -> height-map template generator + cache (`MoldTemplate`, `pmtrack_template_gen`, D-073), 19 tests
 - [x] M4-03: `MoldFitter` (gate, NCC sweep, pattern-search refinement, ICP, NCC polish), `IObjectFitter::FitWithMap`, wired into `DepthPerception`, 11 tests (D-074)
+- [x] M7-02 (service side): kiosk supervisor `pmtrack/tools/kiosk` (logon task, restart/backoff, fatal-exit stop, quoting fix), self-test 39/39 (D-075)
+- [x] M7-03 (service side): `HealthMonitor` low-depth + overload flags, glyph detection halved under overload, `/pm/v1/status`, fault tests (D-075)
+- [ ] M7-03u (Unity side): banners for deviceState 3 / low depth / overload, keep last state, reconnect after a service restart

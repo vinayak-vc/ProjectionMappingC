@@ -1257,3 +1257,20 @@ At runtime templates come from the cache or are generated in memory (`TemplateOp
 max 1.4 deg, about 6 ms per blob with one type and 20 ms with three. **Not yet measured:** real printed molds, real depth noise and edge behaviour; the plan's 2 mm texture
 accuracy (M4 acceptance) is a real-rig test (BT-57).
 
+## D-075 2026-12-18 - Kiosk supervisor and plan-8 failure handling, service side (M7-02, M7-03)
+
+**Decision:** (1) **Health flags** (`HealthMonitor`, pure logic): `PMT_STATS_FLAG_LOW_DEPTH` (2) when the smoothed share of play-area cells
+with depth drops below 60 % (cleared above 70 %, not in the first 15 frames: sunlight or IR flooding), and `PMT_STATS_FLAG_OVERLOAD` (4) when
+perception p95 exceeds 28 ms; while overloaded glyph detection runs on every second frame (depth keeps running), cleared below 0.8 x budget
+after at least 150 frames (no flapping). Overload degrade is off for lossless sources so fast replays stay deterministic. Both are additive bits
+of `pmt_stats_ex_t::flags` (frozen layout unchanged). (2) **OSC**: additive `/pm/v1/status i` (the flag bits) with every stats message.
+(3) **Kiosk supervisor** (`pmtrack/tools/kiosk`, Windows PowerShell 5.1): per-user logon scheduled task (no admin, no service, does not touch
+passwords or auto-login, which stays an OS setting) starts `PMTrackService` (waits for "tracker started") and the Unity player and restarts
+whichever exits with backoff (1 s doubling to 30 s, reset after a quiet 120 s); service exits 2-5 (arguments, security, rig, catalogue) are
+fatal and stop it, as does more than 20 starts of one child in an hour, so a broken install is visible instead of looping. Child arguments are
+quoted with the standard Windows rules (PowerShell 5.1's `Start-Process -ArgumentList` does not quote array items; found when a path with a
+space was split). **Verified:** ctest 443/443, fault tests 5x stable, kiosk self-test 39/39 (fake children), and the supervisor against the real
+PMTrackService: ready detection, restart 1 s after a kill, fatal stop on a corrupt rig in a path with spaces, nothing left running.
+**Not done:** the Unity side of plan 8 (app shows "tracking restarting" / low-depth / overload banners and keeps the last state), a cold-boot
+test on the kiosk PC, and the 8-hour soak (M7-05). The installer was not run on this PC (it registers a logon task; owner action).
+

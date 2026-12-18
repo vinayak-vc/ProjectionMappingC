@@ -1,5 +1,11 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M4-02 mold template generator (branch feat/m2-01-oak-source, D-073, PMArtGen card BT-54)
+
+**What**: `include/PMTrack/Catalog/MoldTemplate.h`, `pmtrack/src/Catalog/MoldTemplate.cpp` (binary and ASCII STL loader, top-down rasteriser, template file, cache), tool `pmtrack_template_gen`, `ObjectType::dirPath`, tests `MoldTemplateTests.cpp` (19). ctest 423/423.
+**Use**: `pmtrack_template_gen <content/objects> [--cell 4] [--ground] [--force] [--check]`; in code `LoadOrGenerateTemplate(type, opts, &tpl)`. Molds without a model (island01 is a draft) are skipped.
+**Next**: M4-03 `MoldMatcher` (gating by area, max height, histogram; NCC theta sweep 5 deg then 0.5 deg; 3-DOF ICP) on top of `HeightTemplate`. Needs a real printed mold STL (BT-53) for real accuracy; synthetic tests first.
+
 ## 2026-12-18: M2-01 live OAK source, host side (branch feat/m2-01-oak-source, D-072, PMArtGen card BT-24)
 
 **What**: `OakFrameSource` (`include/PMTrack/Device/`, `pmtrack/src/Device/`) with watchdog and reconnect, the plugin ABI `OakPluginAbi.h`, the DepthAI plugin `pmtrack/oak/OakPlugin.cpp` (separate DLL, option `PMTRACK_BUILD_OAK_PLUGIN`), `pmtrack_oak_smoke` hardware tool, `IFrameSource::SetLinkListener`, live start wired in `TrackerCore` (empty `replayPath` or `oak:<options>`). Tests: `OakFrameSourceTests.cpp` (fake device: frames, drops, watchdog, reconnect, retry limit, Close unblock, ABI mismatch), ctest 404/404, Oak tests 25x repeat stable.

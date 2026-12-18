@@ -1220,3 +1220,21 @@ L-R check and queue size do not change the rate. IR intensities are 0..1 (v2.32 
 unplug/replug on hardware, per-frame dot/flood alternation. Tests must never depend on an installed plugin: with PMTrackOak.dll deployed an
 empty source opens the real camera (a service test hung on this), so tests use an explicit missing plugin path.
 
+## D-073 2026-12-18 - Mold templates: canonical pose, file format and cache (M4-02)
+
+**Decision:** (1) **Canonical pose** = the STL's own origin and axes: mm, +Z up, base on z = 0 (within 0.5 mm; otherwise rejected unless
+`ground` is set), +X is the canonical X. The tracker will report x, y, theta of that origin, and the Unity twin must use the same
+convention. (2) **Template** = square odd grid (n = 2K+1, K = ceil(R/cell)+1 with R the largest vertex distance from the origin, so any
+rotation about the origin stays inside), cell 4 mm by default (same as the depth height map), float32 mm, value = maximum surface height at
+the cell centre (0 = no model). Rasterised per triangle with barycentric tests, max over triangles, so the result does not depend on triangle
+order. (3) **File** `content/objects/<id>/template_<cell>mm.bin`, 40-byte header (magic PMTPLT01, version, n, cell, max height, footprint
+area above 8 mm, source hash) plus the heights; no timestamps, so regeneration is byte-identical. (4) **Cache validity** = FNV-1a hash of the
+STL bytes plus cell size, ground flag and format version, stored in the header; a missing, corrupt or stale file is regenerated, written to
+`*.tmp` and renamed. `pmtrack_template_gen <catalogue> [--cell] [--ground] [--force] [--check]` regenerates all molds; `--check` writes
+nothing and fails when stale (for CI). (5) Safety: `model` must be a relative path inside the object folder (no absolute path, no `..`),
+STL limits 256 MB / 5 M triangles / finite coordinates within 10 m, templates are validated on read. A model not taller than 8 mm anywhere
+is rejected (the depth channel could not see it); a model height more than 2 mm off `heightMm` in object.json is a warning.
+`ObjectType::dirPath` (new) holds the folder of object.json. Rasterising 200 000 triangles takes about 80 ms.
+**Consequence:** BT-55 (MoldMatcher) consumes `HeightTemplate` (+ `HeightHistogram`, area and max height for gating); the printed molds'
+STL files must be exported in this convention.
+

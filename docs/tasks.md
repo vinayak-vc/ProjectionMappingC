@@ -1002,3 +1002,4 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [ ] Rig: run C1-C4 on the mounted table; check the SMX lens (f ~901-923, cy ~1.02-1.04 H) and the 2 mm / 3 mm validation
 - [ ] Rig: native undistortion of the OAK rational-14 model through `PMSDKTableCalibration.TryUndistort`
 - [ ] Editor UI / wizard calling C1-C4 (PMTrack calibration wizard, PMArtGen M1)
+- [x] M4-02: STL -> height-map template generator + cache (`MoldTemplate`, `pmtrack_template_gen`, D-073), 19 tests

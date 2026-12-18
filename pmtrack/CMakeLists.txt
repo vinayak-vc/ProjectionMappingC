@@ -19,6 +19,7 @@ add_library(pmtrack_core STATIC
     src/Calib/TableFrame.cpp
     src/Calib/ReadabilityMap.cpp
     src/Catalog/Catalog.cpp
+    src/Catalog/MoldTemplate.cpp
     src/Core/Log.cpp
     src/Device/OakFrameSource.cpp
     src/Perception/ArmFilter.cpp
@@ -86,6 +87,7 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/MoldTemplateTests.cpp
         tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp
         tests/ServiceTests.cpp
@@ -136,6 +138,10 @@ pmsdk_apply_compiler_options(PMTrackOscDump)
 add_executable(pmtrack_catalog_check tools/catalog_check.cpp)
 target_link_libraries(pmtrack_catalog_check PRIVATE pmtrack_core)
 pmsdk_apply_compiler_options(pmtrack_catalog_check)
+
+add_executable(pmtrack_template_gen tools/template_gen.cpp)
+target_link_libraries(pmtrack_template_gen PRIVATE pmtrack_core)
+pmsdk_apply_compiler_options(pmtrack_template_gen)
 
 # Manual smoke/diagnostic tool: replays a session through the tracker (needs OpenCV imgcodecs for the
 # PNG dumps). Not part of CI; see docs/architecture.md (PMTrack replay). Optional ctest when

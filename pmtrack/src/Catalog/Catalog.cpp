@@ -258,6 +258,7 @@ Result Catalog::LoadDir(const std::string& dir, Catalog* out) {
                 errors.push_back(r.message);
                 continue;
             }
+            t.dirPath = f.parent_path().string();
             if (auto it = typeOrigin.find(t.typeId); it != typeOrigin.end()) {
                 errors.push_back(origin + ": typeId: duplicate type id '" + t.typeId +
                                  "' (also in " + it->second + ")");

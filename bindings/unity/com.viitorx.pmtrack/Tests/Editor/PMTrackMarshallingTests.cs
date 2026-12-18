@@ -10,6 +10,7 @@ namespace ViitorX.PMTrack.Tests
         public void StructSizes_MatchFrozenCAbi()
         {
             Assert.AreEqual(88, Marshal.SizeOf<PmtObject>(), "pmt_object_t size");
+            Assert.AreEqual(88, Marshal.SizeOf<PmtObjectBlit>(), "pmt_object_t blittable size");
             Assert.AreEqual(40, Marshal.SizeOf<PmtStats>(), "pmt_stats_t size");
             Assert.AreEqual(64, Marshal.SizeOf<PmtStatsEx>(), "pmt_stats_ex_t size");
             Assert.AreEqual(848, Marshal.SizeOf<PmtConfig>(), "pmt_config_t size");

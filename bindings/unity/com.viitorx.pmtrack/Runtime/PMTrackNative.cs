@@ -75,6 +75,51 @@ namespace ViitorX.PMTrack
     }
 
     /// <summary>
+    /// Blittable mirror of <c>pmt_object_t</c> (size 88, align 8) with inline 32-byte <c>typeId</c>
+    /// stored as 8 <c>int</c>s so <see cref="PMTrackNative.pmt_tracker_get_objects"/> pins the array
+    /// with zero managed allocations per poll.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 8)]
+    public struct PmtObjectBlit
+    {
+        public int trackId;
+        public int typeId0, typeId1, typeId2, typeId3, typeId4, typeId5, typeId6, typeId7;
+        public int instanceId;
+        public int team;
+        public PmtClass cls;
+        public PmtState state;
+        public float xMm;
+        public float yMm;
+        public float thetaDeg;
+        public float vxMmS;
+        public float vyMmS;
+        public float confidence;
+        public long deviceTimestampUs;
+
+        /// <summary>Decodes the inline UTF-8 <c>typeId</c> using a caller-owned 32-byte scratch buffer.</summary>
+        public string DecodeTypeId(byte[] scratch32)
+        {
+            WriteInt32Le(scratch32, 0, typeId0);
+            WriteInt32Le(scratch32, 4, typeId1);
+            WriteInt32Le(scratch32, 8, typeId2);
+            WriteInt32Le(scratch32, 12, typeId3);
+            WriteInt32Le(scratch32, 16, typeId4);
+            WriteInt32Le(scratch32, 20, typeId5);
+            WriteInt32Le(scratch32, 24, typeId6);
+            WriteInt32Le(scratch32, 28, typeId7);
+            return PMTrackNative.DecodeUtf8Z(scratch32);
+        }
+
+        private static void WriteInt32Le(byte[] dst, int offset, int v)
+        {
+            dst[offset] = (byte)v;
+            dst[offset + 1] = (byte)(v >> 8);
+            dst[offset + 2] = (byte)(v >> 16);
+            dst[offset + 3] = (byte)(v >> 24);
+        }
+    }
+
+    /// <summary>
     /// Tracker statistics. Mirrors <c>pmt_stats_t</c> (size 40, align 8).
     /// </summary>
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -192,6 +237,14 @@ namespace ViitorX.PMTrack
         public static extern PmtStatus pmt_tracker_get_objects(
             IntPtr tracker,
             [Out] PmtObject[] outObjects,
+            int capacity,
+            out int outCount,
+            out long outSeq);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern PmtStatus pmt_tracker_get_objects(
+            IntPtr tracker,
+            [In, Out] PmtObjectBlit[] outObjects,
             int capacity,
             out int outCount,
             out long outSeq);

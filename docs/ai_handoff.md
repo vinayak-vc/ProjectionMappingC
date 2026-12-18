@@ -1,5 +1,11 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M3-12 `PMTrackCalibrationWizard` (branch `feat/bt-51-calib-wizard`)
+
+- **What**: Added `PMTrackCalibrationWizard` (`Runtime/PMTrackCalibrationWizard.cs`) in `com.viitorx.pmtrack` (with `com.viitorx.pmsdk` / `vxpmsdk` dependency), `IPMTTrackerControl` (`OscTrackerControl`, `InProcessTrackerControl`), and `PMSDKTableCalibrationRunner` (C1–C4). Sequences `release_device` → C1–C3 → validate & export `rig_calibration.json` → `acquire_device` → `reload_rig`, guaranteeing `acquire_device` on failure after release.
+- **Tests**: `PMTrackCalibrationWizardTests.cs` (5 tests: full sequence + export/reload, calibration failure reacquires device, release failure abort, reload failure reporting, OSC command adapter). `vxpmtrack.Tests.Editor` 12/12 pass.
+- **Next**: BT-56 (mold twin rendering in `com.viitorx.artgen`).
+
 ## 2026-12-18: M3-02 `com.viitorx.pmtrack` Unity package scaffold (branch `feat/bt-41-pmtrack-package`)
 
 - **What**: Scaffolded `bindings/unity/com.viitorx.pmtrack` mirroring `com.viitorx.holotrack` (`package.json` for Unity 6000.3, `Runtime/`, `Editor/`, `Tests/Editor/`). Implemented `PMTrackNative.cs` from `include/PMTrack/C_API/Types.h` + `TrackerAPI.h`, relocated `TrackingTypes.cs` and `ITrackingSource.cs` (`ViitorX.PMTrack`) into `Runtime/`, and added `PMTrackMarshallingTests.cs` (7/7 pass).

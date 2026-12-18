@@ -3,6 +3,7 @@
   "rootNamespace": "ViitorX.PMTrack.Tests",
   "references": [
     "vxpmtrack",
+    "vxpmsdk",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

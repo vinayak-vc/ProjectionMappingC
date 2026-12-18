@@ -117,3 +117,32 @@ int main(void) {
 `pmt_object_t` (88 B), `pmt_stats_t` (40 B), `pmt_stats_ex_t` (64 B) and `pmt_config_t` (848 B) are pinned by
 `pmtrack/tests/LayoutTests.cpp` for C# `[StructLayout]` marshalling. The last 4 bytes of `pmt_stats_ex_t` are
 an anonymous union of `reserved` (v1 name) and `flags` (same offset and size).
+
+## PMTrackService.exe (out of process, OSC v1)
+
+`pmtrack/service/`: `PMTrackService --rig <json> --catalog <dir> [--replay <session> [--loop] [--fast] | --synthetic]
+--osc-out 127.0.0.1:9100 --osc-in 127.0.0.1:9101 [--record <dir>] [--log-dir <dir>] [--verbose] [--exit-when-done]`
+(`--help` lists everything). Without `--replay`/`--synthetic` it wants the live OAK (M2-01: not yet, exit 6).
+`PMTrackOscDump [ip:port] [seconds] [--brief]` is a small receiver that prints decoded OSC for checking by hand.
+
+**Security.** Both sockets are loopback-only by default. A non-loopback `--osc-out` target or `--osc-in` bind needs
+`--allow-remote` AND `--allow-ip <ip>[,<ip>]` (the target must be in the list; datagrams from sources outside the list
+are dropped). IPv4 literals only, no DNS. Every incoming datagram is validated: source, size <= 1400 B, well-formed OSC,
+address `/pm/v1/cmd`, type tags `,s`, a known lower-case command <= 32 bytes, at most 20 commands/s; anything else is
+logged (rate limited) and dropped. Commands cannot name paths: recording goes to `<--record dir>/session_<time>`.
+
+**Output** (docs/06 section 3, exact type tags): `/pm/v1/hello` at start and every 5 s; one bundle per snapshot
+(`/pm/v1/frame h h i` then one `/pm/v1/obj` per object); when a snapshot does not fit 1400 B (15 objects with
+short type ids, 11 worst case) it is split into several bundles, EVERY bundle starts with the same `/pm/v1/frame`
+(same seq, timestamp and the TOTAL objectCount) followed by its subset of objects; the receiver completes the snapshot
+when objectCount distinct trackIds arrived for that seq. `/pm/v1/stats` at 1 Hz (= heartbeat; `deviceState` 0 stopped,
+1 running, 2 replay ended, 3 device lost). Additive: `/pm/v1/health f i` (driftMm or -1, flag 1 = above 2 mm) with each stats.
+
+**Input** `/pm/v1/cmd s`: `health` (C6 check, answered with `/pm/v1/health`), `reload_rig` (a bad file is logged, the
+old profile stays), `reload_catalog`, `record_start` (needs `--record`), `record_stop`, `release_device` (stops the
+source and frees the camera; a replay is simply stopped; an empty frame bundle is sent so receivers clear their objects),
+plus additive `acquire_device` (restarts the source; a replay restarts from its beginning).
+
+**Exit codes.** 0 clean shutdown (Ctrl+C / SIGTERM / `--exit-when-done` / `--max-seconds`, `--help`); 2 usage;
+3 security policy; 4 rig profile; 5 catalogue; 6 source/device cannot start; 7 socket (bind/port in use);
+8 internal error.

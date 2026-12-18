@@ -979,6 +979,16 @@ Phase C (save/undo, done 2026-08-20; interim JSON schema; UPM sample deferred):
 - [x] M2-09: `TrackManager` + `OneEuro` (replace `TrackAssigner`, removed), full state machine incl. OCCLUDED / LIFTED / REMOVED, unit test for every transition + 6 scenario tests + 3 end-to-end replay tests through `TrackerCore`
 - [x] `TrackerCore::ProcessRealPath`: depth and cards per frame, IR-only / depth-only frames supported; `PerceptionSummary` card fields + `cornerMarkers`
 - [ ] First real S2 recording: retune card `threshConstant` / refinement window and tracker thresholds for real blur and depth noise (D-066/D-067 consequences)
-- [ ] C6 health check: consume `cornerMarkers` (ids 46..49) against the rig profile
+- [x] C6 health check: done in M2-13 (below)
 - [ ] Mold fitter (M4) as an `IObjectFitter` + harness `Kind::Mold`
 - [ ] C# binding: nothing new in the C ABI (struct layouts unchanged); states LIFTED/REMOVED now occur in snapshots
+
+## PMTrack service, full C API, health check (M2-10, M2-11, M2-13; 2026-12-18, D-069/D-070; branch feat/pmtrack-service)
+
+- [x] M2-13: C6 corner-marker drift (`RigProfile::cornerMarkersMm`, `TrackerCore::HealthCheck`, `pmt_calib_health_check`, stats_ex flag); 0 mm -> 0.4 mm measured, 5 mm shift -> 5 +- 0.5 mm flagged
+- [x] M2-10: full C API verified by tests (objects, stats, images, reload_rig, record, latest_seq), Doxygen on every function, `pmtrack/README.md`
+- [x] M2-11: `PMTrackService.exe` (CLI, localhost-only, allowlist for remote, OSC v1 out/in, validation, exit codes), `PMTrackOscDump`, OSC codec + 12k fuzz test, e2e UDP tests
+- [x] `deviceState` 3 = device lost (hook `IFrameSource::Failed`), `reload_catalog` in `TrackerCore`
+- [ ] M2-01 live OAK source (sets deviceState 3 on unplug; owner's DepthAI decision pending)
+- [ ] Record `/pm/v1/health`, `acquire_device`, deviceState 3 in PMArtGen docs/06 (additions)
+- [ ] CI on Linux/macOS (service compiles via `#ifdef`, not verified here)

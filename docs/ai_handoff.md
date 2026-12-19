@@ -1,5 +1,11 @@
 # AI Agent Handoff Document
 
+## 2026-12-19: feature branches merged to main (owner's request)
+
+**Merged** (merge commits): `feat/bt-41-pmtrack-package` (com.viitorx.pmtrack package, P/Invoke, blittable polling), `feat/bt-51-calib-wizard` (calibration wizard + non-blocking Begin/Tick, BT-67), `feat/skin-outline` (includes `feat/m2-01-oak-source`: live OAK plugin D-072, mold templates and matcher D-073/D-074, health flags + kiosk D-075, generic objects + silhouette D-076, D-077, outlines D-078). Conflicts were docs only (decisions, tasks, this file; both sides kept).
+**Review fixes**: `PMTrackCalibrationWizard.Fail` from `Tick` sends `acquire_device` without the blocking wait; `TrackingTypes.cs` gains `TrackingStats.statusFlags` + `Flag*` (PMArtGen BT-78) and `ObjectOutline` / `IOutlineSource` (BT-80).
+**Verified**: full build with the OAK plugin, ctest 455/455 (2 disabled), C# compile check of vxpmsdk / vxpmtrack (+tests) with Unity's Roslyn. **Not run**: Unity Test Runner on the merged packages.
+
 ## 2026-12-19: exact object outlines, SKIN-01 (branch feat/skin-outline on feat/m2-01-oak-source, D-077, D-078, PMArtGen BT-79/BT-80)
 
 **What**: D-077 records the rig transform convention (`T_x_table` maps table -> x; SDK code unchanged). Outlines: `SilhouetteChannel` traces each object (`TraceGridOutline`, `ToLocalFrame`, `SilhouetteConfig::outlineMaxPoints/outlineToleranceMm`), `ObjectCandidate::outline`, `TrackManager::Outline` (frame of the reported pose, freeze while placed, versions), `TrackerCore::GetOutline`, C API `pmt_tracker_get_outline`, OSC `/pm/v1/outline` (Protocol `BuildOutlineBundles` / `ParseOutline`, sent by the service on change + every 500 ms); tests `pmtrack/tests/SkinOutlineTests.cpp`.

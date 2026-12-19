@@ -42,6 +42,10 @@ struct ServiceOptions {
     double maxSeconds = 0.0;     ///< --max-seconds (test/demo aid): exit 0 after this long; 0 = no limit.
     int helloIntervalMs = 5000;  ///< --hello-interval-ms (test aid).
     int statsIntervalMs = 1000;  ///< --stats-interval-ms (test aid).
+    bool silhouette = false;     ///< --silhouette: detect generic objects as dark shapes in the IR image.
+    int silhouetteDarkPct = 0;   ///< --silhouette-dark: dark threshold in % of the local brightness (0 = default 40).
+    int bgFrames = 0;            ///< --bg-frames: learn an empty-table depth reference over n frames at start (0 = off).
+    double depthThresholdMm = 0; ///< --depth-threshold: object height threshold in mm (0 = default 8).
 };
 
 /** @brief Outcome of ParseArgs. */

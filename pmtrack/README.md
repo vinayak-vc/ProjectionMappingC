@@ -20,7 +20,7 @@ Header `PMTrack/C_API/TrackerAPI.h` (functions) and `PMTrack/C_API/Types.h` (POD
 |---|---|
 | Meta | `pmt_get_version`, `pmt_get_last_error` |
 | Lifetime | `pmt_config_default`, `pmt_tracker_create`, `pmt_tracker_destroy`, `pmt_tracker_start`, `pmt_tracker_stop` |
-| Results | `pmt_tracker_latest_seq`, `pmt_tracker_get_objects`, `pmt_tracker_get_stats`, `pmt_tracker_get_stats_ex`, `pmt_tracker_copy_debug_image` |
+| Results | `pmt_tracker_latest_seq`, `pmt_tracker_get_objects`, `pmt_tracker_get_stats`, `pmt_tracker_get_stats_ex`, `pmt_tracker_get_outline` (exact object outline, D-078), `pmt_tracker_copy_debug_image` |
 | Calibration | `pmt_tracker_reload_rig`, `pmt_calib_health_check` |
 | Recording | `pmt_record_start`, `pmt_record_stop` |
 | Logging | `pmt_log_configure`, `pmt_log_set_callback` |

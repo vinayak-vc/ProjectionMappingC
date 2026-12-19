@@ -1,5 +1,45 @@
 # AI Agent Handoff Document
 
+## 2026-12-19: exact object outlines, SKIN-01 (branch feat/skin-outline on feat/m2-01-oak-source, D-077, D-078, PMArtGen BT-79/BT-80)
+
+**What**: D-077 records the rig transform convention (`T_x_table` maps table -> x; SDK code unchanged). Outlines: `SilhouetteChannel` traces each object (`TraceGridOutline`, `ToLocalFrame`, `SilhouetteConfig::outlineMaxPoints/outlineToleranceMm`), `ObjectCandidate::outline`, `TrackManager::Outline` (frame of the reported pose, freeze while placed, versions), `TrackerCore::GetOutline`, C API `pmt_tracker_get_outline`, OSC `/pm/v1/outline` (Protocol `BuildOutlineBundles` / `ParseOutline`, sent by the service on change + every 500 ms); tests `pmtrack/tests/SkinOutlineTests.cpp`.
+**Verified**: pmtrack_tests 252/252. Live with the projector off: tracker runs, 0 objects (the silhouette channel needs projected light).
+**Open**: live check with the projector on; outlines from depth blobs (only the silhouette channel makes them today).
+**Next**: SKIN-02 (BT-81) structured-light Calibrate.
+
+## 2026-12-18: bench rig test, generic objects and silhouette detection (branch feat/m2-01-oak-source, D-076)
+
+**What**: `GenericFit.h/.cpp` (`object.generic` catch-all fitter), empty-table depth reference in `DepthChannel` (`backgroundFrames`, `LearningBackground`, `RelearnBackground`), `SilhouetteChannel.h/.cpp` (dark objects in the IR image) wired in `TrackerCore` (`SetDepthConfig`, `SetSilhouette`), service flags `--bg-frames`, `--depth-threshold`, `--silhouette`, `--silhouette-dark`; tests `pmtrack/tests/SilhouetteTests.cpp`.
+**Run (bench)**: `PMTrackService --rig <PMArtGen>/config/rigs/bench-quick/rig_calibration.json --catalog <PMArtGen>/content/objects --replay "oak:exp=1000,iso=100" --bg-frames 45 --silhouette` (start it while the experience is already projecting and the table is empty).
+**Verified**: ctest 449/449; live bench as in D-076.
+**Open**: the T_cam_table / T_proj_table direction mismatch (D-076 point 4) needs an owner decision; depth under projection needs an IR-pass filter or a matte surface (books, molds); plugin could wait briefly for the matching IR frame.
+
+## 2026-12-18: M7-02 / M7-03 service side (branch feat/m2-01-oak-source, D-075, PMArtGen cards BT-68 / BT-69)
+
+**What**: `include/PMTrack/Pipeline/HealthMonitor.h` (low-depth and overload flags), `DepthChannel::ValidCellRatio`, TrackerCore wiring (glyph detection every second frame under overload, flags in stats), OSC `/pm/v1/status i`, tests `FaultTests.cpp` + overload tests in `ServiceTests.cpp`; kiosk supervisor `pmtrack/tools/kiosk` (README, sample config, installer for a per-user logon task, self-test).
+**Verified**: ctest 443/443; fault tests 5x; `powershell -File pmtrack/tools/kiosk/Test-PMTrackKiosk.ps1` 39/39; supervisor with the real service (ready detection, restart after kill, fatal stop on a corrupt rig, paths with spaces).
+**Not done**: Unity banners for the new flags and service restarts (new card M7-03u, Unity side); cold boot on the kiosk PC; the installer was not run here (it registers a logon task). PMArtGen docs/06 needs the additive `/pm/v1/status` line.
+
+## 2026-12-18: M4-03 mold matcher (branch feat/m2-01-oak-source, D-074, PMArtGen card BT-55)
+
+**What**: `include/PMTrack/Perception/MoldFit.h`, `pmtrack/src/Perception/MoldFit.cpp`, `IObjectFitter::FitWithMap` + `HeightMapView` (ObjectFit.h), `DepthPerception` builds the mold fitter (first) from the catalogue, `TemplateOptions::writeCache`, tests `MoldFitTests.cpp` (11). ctest 434/434.
+**Measured on synthetic data**: 60/60 poses found, position error mean 0.26 / max 0.93 mm, angle mean 0.29 / max 1.4 deg (1 mm noise, -2 mm bias), 6 to 20 ms per blob.
+**Not verified**: a real printed mold on the rig (needs BT-53 STL + print, BT-57 acceptance), real depth noise at edges, occlusion beyond the 25 % tested, end-to-end through the synthetic depth renderer (it only renders boxes; add a mold primitive there).
+**Next**: M4 acceptance needs a mold and the rig; software side left in M4: none. Possible next: add a mold primitive to the synthetic depth renderer for a pipeline test, then M7-02/M7-03 (kiosk, failure handling).
+
+## 2026-12-18: M4-02 mold template generator (branch feat/m2-01-oak-source, D-073, PMArtGen card BT-54)
+
+**What**: `include/PMTrack/Catalog/MoldTemplate.h`, `pmtrack/src/Catalog/MoldTemplate.cpp` (binary and ASCII STL loader, top-down rasteriser, template file, cache), tool `pmtrack_template_gen`, `ObjectType::dirPath`, tests `MoldTemplateTests.cpp` (19). ctest 423/423.
+**Use**: `pmtrack_template_gen <content/objects> [--cell 4] [--ground] [--force] [--check]`; in code `LoadOrGenerateTemplate(type, opts, &tpl)`. Molds without a model (island01 is a draft) are skipped.
+**Next**: M4-03 `MoldMatcher` (gating by area, max height, histogram; NCC theta sweep 5 deg then 0.5 deg; 3-DOF ICP) on top of `HeightTemplate`. Needs a real printed mold STL (BT-53) for real accuracy; synthetic tests first.
+
+## 2026-12-18: M2-01 live OAK source, host side (branch feat/m2-01-oak-source, D-072, PMArtGen card BT-24)
+
+**What**: `OakFrameSource` (`include/PMTrack/Device/`, `pmtrack/src/Device/`) with watchdog and reconnect, the plugin ABI `OakPluginAbi.h`, the DepthAI plugin `pmtrack/oak/OakPlugin.cpp` (separate DLL, option `PMTRACK_BUILD_OAK_PLUGIN`), `pmtrack_oak_smoke` hardware tool, `IFrameSource::SetLinkListener`, live start wired in `TrackerCore` (empty `replayPath` or `oak:<options>`). Tests: `OakFrameSourceTests.cpp` (fake device: frames, drops, watchdog, reconnect, retry limit, Close unblock, ABI mismatch), ctest 404/404, Oak tests 25x repeat stable.
+**Verified on hardware (2026-12-18)**: the plugin builds against depthai-core v2.32.0 and streams 1280x800 depth+IR at 30 fps, 0 drops, USB 3 (post-filters off; on = 16 fps). Run `build/core-rel/bin/pmtrack_oak_smoke.exe 10` (needs `depthai-core.dll`, `libusb-1.0.dll` next to it).
+**Not done**: 30 min soak, unplug/replug check, dot/flood alternation. Build: `_pmbuild_oak.bat` in the worktree (configures `-DPMTRACK_BUILD_OAK_PLUGIN=ON -DCMAKE_PREFIX_PATH=...depthai-core-v2.32.0-win64`). Per-frame dot/flood alternation, 30 fps for 30 min and unplug/replug on real hardware are the card's acceptance and still open.
+**Next**: install depthai-core v2.32 (`-DCMAKE_PREFIX_PATH=<pkg>`), build with `-DPMTRACK_BUILD_OAK_PLUGIN=ON`, run `pmtrack_oak_smoke`, then the service live (`PMTrackService --rig ... --catalog ...` with no source).
+
 ## 2026-12-18: M3-12 `PMTrackCalibrationWizard` (branch `feat/bt-51-calib-wizard`)
 
 - **What**: Added `PMTrackCalibrationWizard` (`Runtime/PMTrackCalibrationWizard.cs`) in `com.viitorx.pmtrack` (with `com.viitorx.pmsdk` / `vxpmsdk` dependency), `IPMTTrackerControl` / `IPMTAsyncTrackerControl` (`OscTrackerControl`, `InProcessTrackerControl`), `ICalibrationCapture` (`PMSDKOakCalibrationCapture` stub), and `PMSDKTableCalibrationRunner` (C1–C4).

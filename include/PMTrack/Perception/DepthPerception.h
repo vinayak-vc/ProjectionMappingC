@@ -17,6 +17,8 @@
 #include "PMTrack/Perception/ArmFilter.h"
 #include "PMTrack/Perception/BookFit.h"
 #include "PMTrack/Perception/DepthChannel.h"
+#include "PMTrack/Perception/GenericFit.h"
+#include "PMTrack/Perception/MoldFit.h"
 
 namespace pmt {
 
@@ -24,6 +26,7 @@ struct DepthPerceptionConfig {
     DepthConfig depth;
     ArmConfig arm;
     BookConfig book;
+    MoldConfig mold;
 };
 
 /** @brief Everything the depth path found in one frame. */
@@ -47,6 +50,8 @@ public:
     bool Process(const uint16_t* depthMm, int w, int h, PerceptionFrame* out);
 
     const DepthChannel& channel() const noexcept { return *channel_; }
+    /** @brief Number of fitters (mold matcher if any mold template loaded, books, then object.generic if catalogued). */
+    size_t fitterCount() const noexcept { return fitters_.size(); }
     const DepthPerceptionConfig& config() const noexcept { return cfg_; }
 
 private:

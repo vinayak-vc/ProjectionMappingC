@@ -184,6 +184,45 @@ void TrackManager::Measure(Track& t, const ObjectCandidate& c, int64_t ts) {
     Classify(t, ts);
 }
 
+// The candidate outline is in the candidate's local frame (its raw theta). Re-express it in the frame of the pose this
+// track reports (filtered theta, wrapped to the class period), so that frame + outline reproduce the measured shape.
+void TrackManager::TakeOutline(Track& t, const ObjectCandidate& c, int64_t ts) {
+    if (c.outline.size() < 3)
+        return; // keep the last known outline
+    if (t.state == PMT_STATE_PLACED && !t.outline.empty() &&
+        ts - t.outlineTs < static_cast<int64_t>(cfg_.outlineRefreshMs * 1000.0))
+        return;
+    const double period = Period(t.meta.cls);
+    double rep = std::fmod(t.th, period);
+    if (rep < 0.0)
+        rep += period;
+    const double d = (c.thetaDeg - rep) * 3.14159265358979323846 / 180.0, cs = std::cos(d), sn = std::sin(d);
+    std::vector<Vec2> pts;
+    pts.reserve(c.outline.size());
+    for (const Vec2& p : c.outline)
+        pts.push_back({cs * p.x - sn * p.y, sn * p.x + cs * p.y});
+    t.outlineTs = ts;
+    bool changed = pts.size() != t.outline.size();
+    for (size_t i = 0; !changed && i < pts.size(); ++i)
+        changed = std::hypot(pts[i].x - t.outline[i].x, pts[i].y - t.outline[i].y) > cfg_.outlineChangeMm;
+    if (!changed)
+        return;
+    t.outline = std::move(pts);
+    if (++outlineSerial_ == 0)
+        ++outlineSerial_;
+    t.outlineVersion = outlineSerial_;
+}
+
+const std::vector<Vec2>* TrackManager::Outline(int trackId, uint32_t* version) const noexcept {
+    for (const Track& t : tracks_)
+        if (t.id == trackId && !t.dead && !t.outline.empty()) {
+            if (version != nullptr)
+                *version = t.outlineVersion;
+            return &t.outline;
+        }
+    return nullptr;
+}
+
 void TrackManager::Classify(Track& t, int64_t ts) {
     // Pose change within the move window (filtered pose; robust against per-sample noise).
     const int64_t from = ts - static_cast<int64_t>(cfg_.moveWindowMs * 1000.0) - kSlackUs;
@@ -343,7 +382,11 @@ int TrackManager::Update(const std::vector<ObjectCandidate>& depthCands, bool ha
     }
     for (size_t ci = 0; ci < cands.size(); ++ci)
         if (trackOf[ci] >= 0)
-            Measure(tracks_[static_cast<size_t>(trackOf[ci])], *cands[ci].c, ts);
+            {
+                Track& mt = tracks_[static_cast<size_t>(trackOf[ci])];
+                Measure(mt, *cands[ci].c, ts);
+                TakeOutline(mt, *cands[ci].c, ts);
+            }
     for (size_t ti = 0; ti < tracks_.size(); ++ti) {
         Track& t = tracks_[ti];
         if (matched[ti])
@@ -373,6 +416,7 @@ int TrackManager::Update(const std::vector<ObjectCandidate>& depthCands, bool ha
         t.state = PMT_STATE_APPEARING;
         t.stillSinceTs = ts;
         Measure(t, c, ts);
+        TakeOutline(t, c, ts);
         t.ax = t.x;
         t.ay = t.y;
         t.ath = t.th;

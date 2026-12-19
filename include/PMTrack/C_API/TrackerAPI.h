@@ -6,8 +6,9 @@
  * version, error reporting, configuration, handle lifetime, rig profile + catalogue loading, the
  * synthetic frame source ("synthetic:" replayPath), session replay (any other @c replayPath is a session
  * folder), perception (cards + books -> tracked objects), snapshots, stats (+ extended), debug images,
- * session recording, rig reload, the C6 health check and logging. The live OAK device (M2-01) is not yet
- * implemented: an empty @c replayPath fails with PMT_ERROR_DEVICE at pmt_tracker_start.
+ * session recording, rig reload, the C6 health check and logging. The live OAK device (M2-01) is selected by
+ * an empty @c replayPath (or "oak:fps=30,..."); it needs the PMTrackOak plugin and a camera, else
+ * pmt_tracker_start fails with PMT_ERROR_DEVICE.
  *
  * Conventions
  *  - All functions validate their arguments and never throw across the boundary; failures return a
@@ -61,8 +62,10 @@ PMTRACK_API void pmt_tracker_destroy(pmt_tracker_t* t);
  *        selects the deterministic synthetic source. Any other path is a recorded session folder
  *        (optionally "<dir>?fast,speed=2,loop"): see ReplayFrameSource. Fast replay is lossless and
  *        deterministic; stats deviceState becomes 2 when a replay has ended and all frames are
- *        processed. The live device (empty path) returns PMT_ERROR_DEVICE ("live device not
- *        implemented (M2-01)"); an unreadable session returns PMT_ERROR_IO.
+ *        processed. The live device (empty path, or "oak:<options>", see OakFrameSource.h) loads the
+ *        PMTrackOak plugin; failure to load or open returns PMT_ERROR_DEVICE ("live device: ..."), a
+ *        bad option PMT_ERROR_INVALID_ARGUMENT. While the camera is lost and being reconnected,
+ *        deviceState is 3 and becomes 1 again when frames resume. An unreadable session returns PMT_ERROR_IO.
  *        Starting a running tracker is a no-op (PMT_OK). A tracker can be stopped and started again.
  */
 PMTRACK_API pmt_status_t pmt_tracker_start(pmt_tracker_t* t);
@@ -90,6 +93,24 @@ PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t);
  */
 PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t* out, int32_t capacity,
                                                  int32_t* outCount, int64_t* outSeq);
+
+/** @brief Most points of an object outline (pmt_tracker_get_outline). */
+#define PMT_MAX_OUTLINE_POINTS 64
+
+/**
+ * @brief Copy the exact outline of an object of the latest snapshot (additive, SKIN-01). Objects found by the
+ *        camera-image (silhouette) channel have one; cards and depth-only objects do not.
+ * @param trackId Track id from pmt_tracker_get_objects.
+ * @param xy Caller array of 2 * @p capacity floats: x0, y0, x1, y1, ... in mm, in the LOCAL frame of the object's
+ *        reported pose (origin x_mm/y_mm, +X along theta_deg), counter-clockwise seen from above.
+ * @param capacity Points that fit in @p xy (PMT_MAX_OUTLINE_POINTS always suffices); must be >= 0.
+ * @param outCount Receives the number of points written; 0 when the object has no outline. Required.
+ * @param outVersion Receives a number that changes whenever the outline changes (0 when none). Optional.
+ * @return PMT_OK (also when there is no outline: outCount 0), PMT_ERROR_INVALID_ARGUMENT when @p capacity is too
+ *         small for the outline (outCount then holds the needed count).
+ */
+PMTRACK_API pmt_status_t pmt_tracker_get_outline(pmt_tracker_t* t, int32_t trackId, float* xy, int32_t capacity,
+                                                 int32_t* outCount, int32_t* outVersion);
 
 /**
  * @brief Copy the current statistics (fps, perception time and latency medians, drops, device state).

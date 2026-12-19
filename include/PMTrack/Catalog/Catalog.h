@@ -40,6 +40,7 @@ struct ObjectType {
     double glyphSizeMm = 0.0; ///< 0 if not given.
     std::vector<std::array<double, 2>> outline;
     std::string model;         ///< Empty if null/absent.
+    std::string dirPath;       ///< Folder of object.json (set by LoadDir; empty for ParseType).
     std::vector<int> glyphIds; ///< Ids mapped to this type.
 };
 

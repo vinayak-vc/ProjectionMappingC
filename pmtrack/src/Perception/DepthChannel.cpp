@@ -74,6 +74,10 @@ struct DepthChannel::Impl {
     std::vector<float> hist[3];
     int histCount = 0, histNext = 0;
     std::vector<float> median, height;
+    std::vector<float> bg, bgSum; // empty-table reference (backgroundFrames > 0)
+    std::vector<uint16_t> bgCnt;
+    int bgSeen = 0;
+    bool bgReady = false;
     cv::Mat mask, labels, dist, interior;
 };
 
@@ -88,6 +92,8 @@ Result DepthChannel::Create(const TableFrame& frame, const std::vector<Vec2>& pl
         return Result::Fail("depth channel: cellMm must be in 0.5..50");
     if (cfg.medianFrames < 1 || cfg.medianFrames > 3)
         return Result::Fail("depth channel: medianFrames must be 1..3");
+    if (cfg.backgroundFrames < 0 || cfg.backgroundFrames > 10000)
+        return Result::Fail("depth channel: backgroundFrames must be 0..10000");
     auto ch = std::unique_ptr<DepthChannel>(new DepthChannel());
     Impl& m = *ch->impl_;
     m.cfg = cfg;
@@ -189,6 +195,19 @@ Result DepthChannel::Create(const TableFrame& frame, const std::vector<Vec2>& pl
     return Result::Ok();
 }
 
+bool DepthChannel::LearningBackground() const noexcept {
+    return impl_->cfg.backgroundFrames > 0 && !impl_->bgReady;
+}
+
+void DepthChannel::RelearnBackground() {
+    Impl& m = *impl_;
+    m.bg.clear();
+    m.bgSum.clear();
+    m.bgCnt.clear();
+    m.bgSeen = 0;
+    m.bgReady = false;
+}
+
 void DepthChannel::Reset() {
     Impl& m = *impl_;
     m.histCount = 0;
@@ -212,6 +231,21 @@ Vec2 DepthChannel::origin() const noexcept {
 }
 const std::vector<float>& DepthChannel::heightMap() const noexcept {
     return impl_->height;
+}
+double DepthChannel::ValidCellRatio() const noexcept {
+    const Impl& m = *impl_;
+    if (m.cfg.backgroundFrames > 0 && !m.bgReady)
+        return 1.0; // learning the empty table: no heights yet, which is not a depth problem
+    size_t inside = 0, valid = 0;
+    const size_t n = std::min(m.inside.size(), m.height.size());
+    for (size_t i = 0; i < n; ++i) {
+        if (m.inside[i] == 0)
+            continue;
+        ++inside;
+        if (m.height[i] == m.height[i]) // not NaN
+            ++valid;
+    }
+    return inside == 0 ? 1.0 : static_cast<double>(valid) / static_cast<double>(inside);
 }
 Vec2 DepthChannel::CellCentre(double ix, double iy) const noexcept {
     return {impl_->x0 + (ix + 0.5) * impl_->cfg.cellMm, impl_->y0 + (iy + 0.5) * impl_->cfg.cellMm};
@@ -276,10 +310,45 @@ bool DepthChannel::Process(const uint16_t* depth, int w, int h, DepthResult* res
     res->validPixels = valid;
     const double t1 = NowMs();
 
+    // ---- 1b. empty-table reference: learn it from the first frames, then subtract it
+    if (m.cfg.backgroundFrames > 0 && !m.bgReady) {
+        if (m.bgSum.size() != cells) {
+            m.bgSum.assign(cells, 0.0f);
+            m.bgCnt.assign(cells, 0);
+            m.bgSeen = 0;
+        }
+        for (size_t c = 0; c < cells; ++c) {
+            if (cnt[c] != 0) {
+                m.bgSum[c] += sum[c] / static_cast<float>(cnt[c]);
+                ++m.bgCnt[c];
+            }
+        }
+        if (++m.bgSeen >= m.cfg.backgroundFrames) {
+            m.bg.assign(cells, kNaN);
+            const int need = std::max(1, m.cfg.backgroundFrames / 2);
+            for (size_t c = 0; c < cells; ++c)
+                if (m.bgCnt[c] >= need)
+                    m.bg[c] = m.bgSum[c] / static_cast<float>(m.bgCnt[c]);
+            m.bgSum.clear();
+            m.bgCnt.clear();
+            m.bgReady = true; // this frame is processed below against the new reference
+        }
+        if (!m.bgReady) {
+            std::fill(m.height.begin(), m.height.end(), kNaN);
+            res->totalMs = NowMs() - t0;
+            return true; // learning: no blobs yet
+        }
+    }
+
     // ---- 2. temporal median over the last medianFrames grids, then hole fill
     std::vector<float>& cur = m.hist[m.histNext];
-    for (size_t c = 0; c < cells; ++c)
-        cur[c] = cnt[c] != 0 ? sum[c] / static_cast<float>(cnt[c]) : kNaN;
+    const bool useBg = m.bgReady && m.bg.size() == cells;
+    for (size_t c = 0; c < cells; ++c) {
+        float v = cnt[c] != 0 ? sum[c] / static_cast<float>(cnt[c]) : kNaN;
+        if (useBg && m.bg[c] == m.bg[c])
+            v -= m.bg[c];
+        cur[c] = v;
+    }
     m.histNext = (m.histNext + 1) % 3;
     m.histCount = std::min(m.histCount + 1, 3);
     const int mf = std::min(m.cfg.medianFrames, m.histCount);

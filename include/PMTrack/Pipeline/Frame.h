@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,12 @@ public:
      *        error) rather than ended or was closed. The tracker then reports deviceState 3.
      */
     virtual bool Failed() const noexcept { return false; }
+    /**
+     * @brief Live sources call this (from the capture thread) with true when the link to the device is
+     *        lost and false when it is back, so the tracker can report deviceState 3 while it
+     *        reconnects. Set before Read() starts; default: sources that cannot reconnect ignore it.
+     */
+    virtual void SetLinkListener(std::function<void(bool lost)> /*listener*/) {}
 };
 
 } // namespace pmt

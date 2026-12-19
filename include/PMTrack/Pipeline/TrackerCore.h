@@ -23,7 +23,9 @@
 #include "PMTrack/Catalog/Catalog.h"
 #include "PMTrack/Perception/DepthPerception.h"
 #include "PMTrack/Perception/CardChannel.h"
+#include "PMTrack/Perception/SilhouetteChannel.h"
 #include "PMTrack/Pipeline/FrameRing.h"
+#include "PMTrack/Pipeline/HealthMonitor.h"
 #include "PMTrack/Pipeline/SnapshotBuffer.h"
 #include "PMTrack/Pipeline/StatsCollector.h"
 #include "PMTrack/Record/SessionRecorder.h"
@@ -115,7 +117,29 @@ public:
     Result HealthCheck(DriftReport* out, pmt_status_t* status);
 
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
+
+    /**
+     * @brief Exact outline of an object of the latest snapshot (SKIN-01): counter-clockwise polygon in the local
+     *        frame of the object's reported pose (origin x/y, +X along theta), mm. Any thread.
+     * @param version Receives a number that changes whenever this outline changes (never 0). Optional.
+     * @return false when the object has no outline (or is not in the latest snapshot).
+     */
+    bool GetOutline(int trackId, std::vector<Vec2>* points, uint32_t* version) const;
     StatsReport Stats() const;
+    /** @brief Thresholds of the health flags (LowDepth, Overload); call before Start(). Tests and tools only. */
+    void SetHealthConfig(const HealthConfig& cfg) { health_.Configure(cfg); }
+    /** @brief Depth tunables used when the depth path is (re)built; call before Start(). Service and tools. */
+    void SetDepthConfig(const DepthConfig& cfg) { depthCfg_ = cfg; }
+    /**
+     * @brief Camera-image detection of generic objects (SilhouetteChannel); call before Start(). When enabled
+     *        and the catalogue holds cfg.typeId, its candidates replace the depth ones of that type.
+     */
+    void SetSilhouette(bool enabled, const SilhouetteConfig& cfg = {}) {
+        silEnabled_ = enabled;
+        silCfg_ = cfg;
+    }
+    /** @brief Frames whose glyph detection was skipped because perception was overloaded (this run). */
+    int64_t cardFramesSkipped() const noexcept { return cardFramesSkipped_.load(); }
     /** @brief See pmt_tracker_copy_debug_image. */
     pmt_status_t CopyDebugImage(int32_t which, uint8_t* buf, size_t cap, int32_t* w, int32_t* h,
                                 std::string* msg) const;
@@ -172,7 +196,20 @@ private:
     std::shared_ptr<const RigContext> percRig_;
     bool percFailedLogged_ = false;
     std::unique_ptr<CardChannel> cards_;
+    bool silEnabled_ = false;                    ///< See SetSilhouette.
+    SilhouetteConfig silCfg_;
+    std::unique_ptr<SilhouetteChannel> sil_;
+    std::vector<ObjectCandidate> silCands_, fusedCands_;
+    int silStaleFrames_ = 1000;                  ///< Frames since silCands_ came from an IR image.
     TrackManager tracker_;
+    // Outlines of the latest snapshot, keyed by track id (written by the perception thread under outlineMutex_).
+    struct OutlineEntry {
+        uint32_t version = 0;
+        std::vector<Vec2> points;
+    };
+    mutable std::mutex outlineMutex_;
+    std::map<int, OutlineEntry> outlines_;
+    void PublishOutlines();
     CardFrame cframe_;
     std::map<int, int> trackStates_;
     PerceptionFrame pframe_;
@@ -190,6 +227,9 @@ private:
     int driftEvery_ = 0;                          ///< Perception thread: frames since the last automatic evaluation.
     std::atomic<int> driftState_{0};              ///< 0 unknown, 1 ok, 2 drift flagged.
     std::atomic<float> driftMm_{-1.0f};
+    DepthConfig depthCfg_;                        ///< See SetDepthConfig.
+    HealthMonitor health_;                        ///< LowDepth / Overload flags (perception thread writes).
+    std::atomic<int64_t> cardFramesSkipped_{0};   ///< Frames whose glyph detection was skipped under overload.
 
     mutable std::mutex debugMutex_;
     DebugSet debugPub_, debugScratch_;

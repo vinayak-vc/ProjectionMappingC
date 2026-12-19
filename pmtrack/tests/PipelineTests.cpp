@@ -355,13 +355,15 @@ TEST(PMTrackStats, ResetClears) {
 // ---------------------------------------------------------------- Tracker lifecycle through the C
 // API
 
-TEST(PMTrackTracker, LiveDeviceNotImplementedYet) {
+TEST(PMTrackTracker, LiveDeviceWithoutPluginFailsAndBadReplayFails) {
     pmt_config_t cfg;
     pmt_config_default(&cfg);
+    // Explicit missing plugin so the result never depends on a plugin or camera being installed.
+    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "oak:plugin=definitely_not_a_real_plugin_xyz.dll");
     pmt_tracker_t* t = pmt_tracker_create(&cfg);
     ASSERT_NE(t, nullptr);
     EXPECT_EQ(pmt_tracker_start(t), PMT_ERROR_DEVICE);
-    EXPECT_NE(std::strstr(pmt_get_last_error(), "live device not implemented (M2-01)"), nullptr);
+    EXPECT_NE(std::strstr(pmt_get_last_error(), "live device:"), nullptr);
     // A replay path that is not a session folder fails with an I/O error naming the replay.
     std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "no_such_session_folder");
     pmt_tracker_destroy(t);

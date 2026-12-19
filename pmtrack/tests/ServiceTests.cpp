@@ -30,6 +30,8 @@
 #include <unistd.h>
 #endif
 
+#include "PMTrack/C_API/TrackerAPI.h"
+#include "PMTrack/Pipeline/TrackerCore.h"
 #include "Protocol.h"
 #include "Service.h"
 #include "synthetic/Scenario.h"
@@ -391,7 +393,10 @@ TEST(PMTrackServiceExit, BadRigCatalogSourceAndPortMapToTheirCodes) {
         o.oscIn = {"127.0.0.1", 0};
         Service s(o); s.SetQuiet(true);
         EXPECT_EQ(s.Run(), kExitSource); }
-    {   ServiceOptions o = BaseOptions("");   // no source selected = live device, not implemented yet
+    {   // Live device with a plugin that does not exist: kExitSource, whatever is installed next to the
+        // test binary (an empty source would open a real camera when PMTrackOak.dll is deployed).
+        ServiceOptions o = BaseOptions("oak:plugin=definitely_not_a_real_plugin_xyz.dll");
+        o.loop = false;
         o.oscIn = {"127.0.0.1", 0};
         Service s(o); s.SetQuiet(true);
         EXPECT_EQ(s.Run(), kExitSource); }
@@ -467,6 +472,19 @@ TEST(PMTrackServiceE2E, InProcessUdpHelloFrameObjStatsMatchGroundTruth) {
     EXPECT_TRUE(gotStats);
     EXPECT_GT(st.perceptionMs, 0.0f);
     EXPECT_TRUE(HasAddress(rx, "/pm/v1/health"));
+    {   // The additive status message (flag bits) accompanies the stats. Drift is never flagged on this scene; the load
+        // flags depend on how busy the machine is (parallel ctest), so only the set of known bits is checked.
+        bool gotStatus = false;
+        for (const auto& m : rx) {
+            int32_t flags = -1;
+            if (proto::ParseStatus(m.msg, &flags)) {
+                gotStatus = true;
+                EXPECT_EQ(flags & PMT_STATS_FLAG_CALIB_DRIFT, 0);
+                EXPECT_EQ(flags & ~(PMT_STATS_FLAG_CALIB_DRIFT | PMT_STATS_FLAG_LOW_DEPTH | PMT_STATS_FLAG_OVERLOAD), 0);
+            }
+        }
+        EXPECT_TRUE(gotStatus);
+    }
     // Counters: no inbound traffic yet.
     EXPECT_EQ(r.svc->counters().datagramsIn, 0);
     EXPECT_GE(r.svc->counters().snapshotsSent, 35);
@@ -749,4 +767,73 @@ TEST(PMTrackServiceDemo, DISABLED_WriteDemoServiceSession) {
     const int arm2 = s.AddArm(-1300, 150, 0);            // pass 2: sweeps over the book
     s.Visible(arm2, 11.5, 14.0).MoveTo(arm2, 11.5, 12.3, -100, 150, 0).MoveTo(arm2, 13.0, 14.0, -1300, 150, 0);
     s.WriteSession(out, 600, 1);                         // 20 s at 30 fps
+}
+
+// M7-03: forced perception overload on a real replay. Glyph detection is skipped on every second frame, the
+// flag is raised and the objects are still tracked (the book and the card stay in the snapshot).
+TEST(PMTrackOverload, ForcedOverloadSkipsGlyphDetectionHalfTheTimeAndKeepsTracking) {
+    pmt_config_t cfg{};
+    pmt_config_default(&cfg);
+    std::snprintf(cfg.rigProfilePath, sizeof cfg.rigProfilePath, "%s", World::Get().rigPath().c_str());
+    std::snprintf(cfg.cataloguePath, sizeof cfg.cataloguePath, "%s", World::Get().catalogPath().c_str());
+    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "%s", StaticSession().c_str()); // timed replay: a fast replay is offline and never degrades
+    pmt::TrackerCore core(cfg);
+    pmt::HealthConfig hc;
+    hc.overloadBudgetMs = 0.0001; // everything is "too slow"
+    hc.evalEveryFrames = 5;
+    hc.minSamples = 10;
+    hc.minDwellFrames = 100000;
+    core.SetHealthConfig(hc);
+    pmt_status_t st = PMT_OK;
+    ASSERT_TRUE(core.Init(&st));
+    ASSERT_TRUE(core.Start(&st));
+    const auto t0 = Clock::now();
+    pmt::StatsReport rep;
+    while (Clock::now() - t0 < std::chrono::seconds(60)) {
+        rep = core.Stats();
+        if (rep.deviceState == 2)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    ASSERT_EQ(rep.deviceState, 2) << "replay did not finish";
+    EXPECT_NE(rep.calibFlags & PMT_STATS_FLAG_OVERLOAD, 0);
+    EXPECT_GT(core.cardFramesSkipped(), 10);
+    EXPECT_LT(core.cardFramesSkipped(), 60); // never more than every second frame of the 60
+    // Tracking survived: the latest snapshot still holds the card and the book.
+    pmt_object_t objs[16];
+    int32_t n = 0;
+    int64_t seq = 0, ts = 0;
+    ASSERT_TRUE(core.snapshots().Read(objs, 16, &n, &seq, &ts));
+    EXPECT_EQ(n, 2);
+    core.Stop();
+}
+
+// Offline (fast, lossless) replay must be deterministic whatever the machine load: the overload degrade is off.
+TEST(PMTrackOverload, FastReplayNeverDegrades) {
+    pmt_config_t cfg{};
+    pmt_config_default(&cfg);
+    std::snprintf(cfg.rigProfilePath, sizeof cfg.rigProfilePath, "%s", World::Get().rigPath().c_str());
+    std::snprintf(cfg.cataloguePath, sizeof cfg.cataloguePath, "%s", World::Get().catalogPath().c_str());
+    std::snprintf(cfg.replayPath, sizeof cfg.replayPath, "%s?fast", StaticSession().c_str());
+    pmt::TrackerCore core(cfg);
+    pmt::HealthConfig hc;
+    hc.overloadBudgetMs = 0.0001; // would trigger immediately on a live source
+    hc.evalEveryFrames = 5;
+    hc.minSamples = 10;
+    core.SetHealthConfig(hc);
+    pmt_status_t st = PMT_OK;
+    ASSERT_TRUE(core.Init(&st));
+    ASSERT_TRUE(core.Start(&st));
+    const auto t0 = Clock::now();
+    pmt::StatsReport rep;
+    while (Clock::now() - t0 < std::chrono::seconds(60)) {
+        rep = core.Stats();
+        if (rep.deviceState == 2)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    ASSERT_EQ(rep.deviceState, 2);
+    EXPECT_EQ(rep.calibFlags & PMT_STATS_FLAG_OVERLOAD, 0);
+    EXPECT_EQ(core.cardFramesSkipped(), 0);
+    core.Stop();
 }

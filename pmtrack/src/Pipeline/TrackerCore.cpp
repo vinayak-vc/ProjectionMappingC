@@ -11,6 +11,7 @@
 #include "PMTrack/Core/Log.h"
 #include <nlohmann/json.hpp>
 
+#include "PMTrack/Device/OakFrameSource.h"
 #include "PMTrack/Pipeline/ReplayFrameSource.h"
 #include "PMTrack/Pipeline/SyntheticFrameSource.h"
 
@@ -165,12 +166,21 @@ Result TrackerCore::Start(pmt_status_t* status) {
         return Result::Ok();
     }
     const std::string spec = cfg_.replayPath;
-    if (spec.empty()) {
-        *status = PMT_ERROR_DEVICE;
-        return Result::Fail("live device not implemented (M2-01)");
-    }
     std::unique_ptr<IFrameSource> src;
-    if (spec.compare(0, 10, "synthetic:") == 0) {
+    const bool live = spec.empty() || spec == "oak" || spec.compare(0, 4, "oak:") == 0;
+    if (live) {
+        // Live OAK device (M2-01): "" = defaults, or "oak:fps=..,exp=.." (OakFrameSource.h).
+        OakOptions opt;
+        Result r = OakOptions::Parse(spec, &opt);
+        if (!r) {
+            *status = PMT_ERROR_INVALID_ARGUMENT;
+            return r;
+        }
+        auto oak = std::make_unique<OakFrameSource>(std::move(opt));
+        // While the link is down (watchdog, reconnect) report deviceState 3; 1 again once frames resume.
+        oak->SetLinkListener([this](bool lost) { stats_.SetDeviceState(lost ? 3 : 1); });
+        src = std::move(oak);
+    } else if (spec.compare(0, 10, "synthetic:") == 0) {
         SyntheticOptions opt;
         Result r = SyntheticOptions::Parse(spec, &opt);
         if (!r) {
@@ -189,8 +199,8 @@ Result TrackerCore::Start(pmt_status_t* status) {
     }
     Result r = src->Open();
     if (!r) {
-        *status = PMT_ERROR_IO;
-        return Result::Fail("replay: " + r.message);
+        *status = live ? PMT_ERROR_DEVICE : PMT_ERROR_IO;
+        return Result::Fail((live ? "live device: " : "replay: ") + r.message);
     }
     // Size every buffer now; the threads never allocate per frame.
     const int32_t w = src->Width(), h = src->Height();
@@ -229,8 +239,11 @@ Result TrackerCore::Start(pmt_status_t* status) {
     }
     driftEvery_ = 0;
     driftState_.store(0);
+    health_.Reset();
+    cardFramesSkipped_.store(0);
     driftMm_.store(-1.0f);
     source_ = std::move(src);
+    health_.SetOverloadEnabled(!source_->Lossless()); // a fast replay must stay deterministic
     percFailedLogged_ = false;
     (void)EnsurePerception(w, h); // build the ray LUT now (about 0.3 s) instead of on the first frame
     stats_.SetDeviceState(1);
@@ -258,6 +271,10 @@ void TrackerCore::Stop() {
     running_.store(false);
     stats_.SetDeviceState(0);
     // Publish an empty snapshot so consumers do not keep stale objects after stop.
+    {
+        std::lock_guard<std::mutex> outlineLock(outlineMutex_);
+        outlines_.clear();
+    }
     snapshots_.Publish(++publishSeq_, 0, nullptr, 0);
     source_.reset();
     ring_.reset();
@@ -289,7 +306,7 @@ void TrackerCore::CaptureLoop() {
         stats_.SetDropped(ring_->dropped());
     }
     if (source_->Failed()) {
-        // Device lost / source failure: deviceState 3 (the watchdog and reconnect arrive with M2-01).
+        // Device lost / source failure: deviceState 3 (a live source that gives up after its retry limit).
         sourceFailed_.store(true, std::memory_order_release);
         stats_.SetDeviceState(3);
         if (log::Enabled(pmsdk::LogLevel::Error))
@@ -346,7 +363,9 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
     const int gen = catalogGen_.load();
     std::shared_ptr<const Catalog> catalogue = catalog();
     const int64_t t0 = SteadyNowUs();
-    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalogue.get(), {}, &p);
+    DepthPerceptionConfig pc;
+    pc.depth = depthCfg_;
+    Result r = DepthPerception::Create(rig->frame, rig->profile.playArea, catalogue.get(), pc, &p);
     if (!r) {
         if (!percFailedLogged_ && log::Enabled(pmsdk::LogLevel::Error))
             log::Error("depth path unavailable: " + r.message);
@@ -362,6 +381,20 @@ bool TrackerCore::EnsurePerception(int32_t fw, int32_t fh) {
         Result cr = CardChannel::Create(rig->frame, catalogue.get(), {}, &cards_);
         if (!cr && log::Enabled(pmsdk::LogLevel::Warn))
             log::Warn("card channel unavailable: " + cr.message);
+    }
+    sil_.reset();
+    silCands_.clear();
+    silStaleFrames_ = 1000;
+    if (silEnabled_) {
+        if (catalogue == nullptr || catalogue->FindType(silCfg_.typeId) == nullptr) {
+            if (log::Enabled(pmsdk::LogLevel::Warn))
+                log::Warn("silhouette channel off: the catalogue has no '" + silCfg_.typeId + "' type");
+        } else if (Result sr = SilhouetteChannel::Create(rig->frame, rig->profile.playArea, silCfg_, &sil_); !sr) {
+            if (log::Enabled(pmsdk::LogLevel::Warn))
+                log::Warn("silhouette channel unavailable: " + sr.message);
+        } else if (log::Enabled(pmsdk::LogLevel::Info)) {
+            log::Info("silhouette channel on: dark objects in the IR image become '" + silCfg_.typeId + "'");
+        }
     }
     tracker_.Reset();
     trackStates_.clear();
@@ -403,9 +436,22 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     static const std::vector<ObjectCandidate> kNoCands;
     static const std::vector<OcclusionZone> kNoZones;
     const bool depthRan = f.hasDepth;
-    const bool cardsRan = f.hasIr && cards_ != nullptr;
-    if (depthRan)
+    // Under overload (p95 over budget) glyph detection runs on every second frame; the tracker copes with a
+    // channel that did not run (plan section 8).
+    const bool skipCards = health_.SkipCardsThisFrame(runFrames_);
+    if (skipCards && f.hasIr && cards_ != nullptr)
+        cardFramesSkipped_.fetch_add(1, std::memory_order_relaxed);
+    const bool cardsRan = f.hasIr && cards_ != nullptr && !skipCards;
+    if (depthRan) {
         perc_->Process(f.depthMm.data(), f.width, f.height, &pframe_);
+        if (health_.OnDepthRatio(perc_->channel().ValidCellRatio()) && log::Enabled(pmsdk::LogLevel::Warn)) {
+            if (health_.LowDepth())
+                log::Warn("depth data covers only " + std::to_string(static_cast<int>(health_.depthRatio() * 100.0)) +
+                          " % of the play area (sunlight or IR flooding?)");
+            else
+                log::Info("depth coverage recovered");
+        }
+    }
     if (cardsRan) {
         if (!cards_->Process(f.ir.data(), f.width, f.height, &perc_->channel(), &cframe_))
             cframe_ = CardFrame{};
@@ -477,10 +523,42 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     }
     if (cardsRan)
         AutoCheckDrift();
-    objectCount_ = tracker_.Update(depthRan ? pframe_.candidates : kNoCands, depthRan,
+    // Silhouette channel: its generic objects replace the depth ones of the same type (depth classes stay).
+    const std::vector<ObjectCandidate>* depthCands = depthRan ? &pframe_.candidates : &kNoCands;
+    bool silRan = false;
+    if (sil_ && f.hasIr && sil_->Process(f.ir.data(), f.width, f.height, &silCands_)) {
+        silRan = true;
+        silStaleFrames_ = 0;
+    } else if (sil_ && depthRan && ++silStaleFrames_ <= 3) {
+        // The live source pairs IR with depth only when it has already arrived, so some frames carry depth only:
+        // reuse the latest silhouette result for a few frames instead of reporting the objects gone.
+        silRan = true;
+    }
+    if (silRan) {
+        fusedCands_.clear();
+        if (depthRan)
+            for (const ObjectCandidate& c : pframe_.candidates)
+                if (c.typeId != silCfg_.typeId)
+                    fusedCands_.push_back(c);
+        fusedCands_.insert(fusedCands_.end(), silCands_.begin(), silCands_.end());
+        depthCands = &fusedCands_;
+    }
+    objectCount_ = tracker_.Update(*depthCands, depthRan || silRan,
                                    cardsRan ? cframe_.cards : kNoCands, cardsRan,
-                                   depthRan ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
+                                   // Silhouette mode is for surfaces where depth fails, so its arm zones are noise
+                                   // (hands are dark and come out of the silhouette channel anyway).
+                                   (depthRan && !silRan) ? pframe_.zones : kNoZones, f.deviceTimestampUs, objects_.data(),
                                    static_cast<int>(objects_.size()));
+    if (health_.ShouldEvaluate(runFrames_)) {
+        const StatsReport hr = stats_.Report(SteadyNowUs());
+        if (health_.EvaluateOverload(runFrames_, static_cast<double>(hr.perceptionP95Ms)) && log::Enabled(pmsdk::LogLevel::Warn)) {
+            if (health_.Overloaded())
+                log::Warn("perception overloaded (p95 " + std::to_string(hr.perceptionP95Ms) +
+                          " ms): glyph detection now runs on every second frame");
+            else
+                log::Info("perception load back within budget");
+        }
+    }
     // Debug log of every state transition (plan 3.9).
     if (log::Enabled(pmsdk::LogLevel::Debug)) {
         std::map<int, int> now;
@@ -500,7 +578,38 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     PublishObjects(f);
 }
 
+void TrackerCore::PublishOutlines() {
+    std::lock_guard<std::mutex> lock(outlineMutex_);
+    std::map<int, OutlineEntry> next;
+    for (int i = 0; i < objectCount_; ++i) {
+        const int id = objects_[static_cast<size_t>(i)].trackId;
+        uint32_t ver = 0;
+        const std::vector<Vec2>* pts = tracker_.Outline(id, &ver);
+        if (pts == nullptr)
+            continue;
+        auto it = outlines_.find(id);
+        if (it != outlines_.end() && it->second.version == ver)
+            next.emplace(id, std::move(it->second)); // unchanged: no copy of the points
+        else
+            next.emplace(id, OutlineEntry{ver, *pts});
+    }
+    outlines_.swap(next);
+}
+
+bool TrackerCore::GetOutline(int trackId, std::vector<Vec2>* points, uint32_t* version) const {
+    std::lock_guard<std::mutex> lock(outlineMutex_);
+    auto it = outlines_.find(trackId);
+    if (it == outlines_.end())
+        return false;
+    if (points != nullptr)
+        *points = it->second.points;
+    if (version != nullptr)
+        *version = it->second.version;
+    return true;
+}
+
 void TrackerCore::PublishObjects(const Frame& f) {
+    PublishOutlines(); // before the snapshot, so an observer / reader of seq N finds N's outlines
     snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);
     if (observer_)
         observer_(publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);
@@ -659,7 +768,7 @@ Result TrackerCore::StopRecordingLocked() {
 StatsReport TrackerCore::Stats() const {
     StatsReport r = stats_.Report(SteadyNowUs());
     r.calibDriftMm = driftMm_.load();
-    r.calibFlags = driftState_.load() == 2 ? PMT_STATS_FLAG_CALIB_DRIFT : 0;
+    r.calibFlags = (driftState_.load() == 2 ? PMT_STATS_FLAG_CALIB_DRIFT : 0) | health_.Flags();
     return r;
 }
 

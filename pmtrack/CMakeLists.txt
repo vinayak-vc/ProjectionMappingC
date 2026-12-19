@@ -19,12 +19,17 @@ add_library(pmtrack_core STATIC
     src/Calib/TableFrame.cpp
     src/Calib/ReadabilityMap.cpp
     src/Catalog/Catalog.cpp
+    src/Catalog/MoldTemplate.cpp
     src/Core/Log.cpp
+    src/Device/OakFrameSource.cpp
     src/Perception/ArmFilter.cpp
     src/Perception/BookFit.cpp
+    src/Perception/GenericFit.cpp
+    src/Perception/SilhouetteChannel.cpp
     src/Perception/CardChannel.cpp
     src/Perception/DepthChannel.cpp
     src/Perception/DepthPerception.cpp
+    src/Perception/MoldFit.cpp
     src/Pipeline/Frame.cpp
     src/Pipeline/ReplayFrameSource.cpp
     src/Record/Session.cpp
@@ -37,7 +42,7 @@ add_library(pmtrack_core STATIC
     src/Pipeline/TrackerCore.cpp)
 target_include_directories(pmtrack_core PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
-target_link_libraries(pmtrack_core PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc opencv_objdetect)
+target_link_libraries(pmtrack_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB opencv_core opencv_imgproc opencv_objdetect)
 pmsdk_apply_compiler_options(pmtrack_core)
 set_target_properties(pmtrack_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -85,6 +90,12 @@ if(PMSDK_BUILD_TESTS)
         tests/TrackingTests.cpp
         tests/HarnessTests.cpp
         tests/HealthTests.cpp
+        tests/FaultTests.cpp
+        tests/MoldFitTests.cpp
+        tests/SilhouetteTests.cpp
+         tests/SkinOutlineTests.cpp
+        tests/MoldTemplateTests.cpp
+        tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp
         tests/ServiceTests.cpp
         tests/synthetic/IrRenderer.cpp
@@ -135,6 +146,10 @@ add_executable(pmtrack_catalog_check tools/catalog_check.cpp)
 target_link_libraries(pmtrack_catalog_check PRIVATE pmtrack_core)
 pmsdk_apply_compiler_options(pmtrack_catalog_check)
 
+add_executable(pmtrack_template_gen tools/template_gen.cpp)
+target_link_libraries(pmtrack_template_gen PRIVATE pmtrack_core)
+pmsdk_apply_compiler_options(pmtrack_template_gen)
+
 # Manual smoke/diagnostic tool: replays a session through the tracker (needs OpenCV imgcodecs for the
 # PNG dumps). Not part of CI; see docs/architecture.md (PMTrack replay). Optional ctest when
 # -DPMTRACK_REPLAY_SMOKE_DIR=<session> is given (e.g. the acc60 recording).
@@ -158,3 +173,9 @@ install(TARGETS pmtrack pmtrack_catalog_check PMTrackService
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/PMTrack
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.h")
+
+# --- PMTrackOak (M2-01): DepthAI plugin, optional (needs depthai-core v2.32, see oak/CMakeLists.txt) ---
+option(PMTRACK_BUILD_OAK_PLUGIN "Build the PMTrackOak DepthAI plugin (requires depthai-core v2.x)" OFF)
+if(PMTRACK_BUILD_OAK_PLUGIN)
+    add_subdirectory(oak)
+endif()

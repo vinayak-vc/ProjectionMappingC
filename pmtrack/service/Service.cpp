@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <set>
 #include <thread>
 
@@ -171,6 +173,20 @@ int Service::Run() {
         std::snprintf(s.cfg.cataloguePath, sizeof s.cfg.cataloguePath, "%s", o.catalogPath.c_str());
         std::snprintf(s.cfg.replayPath, sizeof s.cfg.replayPath, "%s", replay.c_str());
         s.core = std::make_unique<TrackerCore>(s.cfg);
+        {
+            DepthConfig dc;
+            dc.backgroundFrames = o.bgFrames;
+            if (o.depthThresholdMm > 0.0)
+                dc.thresholdMm = o.depthThresholdMm;
+            s.core->SetDepthConfig(dc);
+            SilhouetteConfig sc;
+            if (o.silhouetteDarkPct > 0)
+                sc.darkRatio = o.silhouetteDarkPct / 100.0;
+            s.core->SetSilhouette(o.silhouette, sc);
+            if (o.bgFrames > 0)
+                log::Info("depth: learning the empty table over " + std::to_string(o.bgFrames) +
+                          " frames at start (keep it clear)");
+        }
         pmt_status_t st = PMT_OK;
         if (Result r = s.core->Init(&st); !r) {
             log::Error("startup failed: " + r.message);
@@ -191,7 +207,14 @@ int Service::Run() {
         inPort_.store(s.in.localPort());
 
         // --- snapshots out: one bundle per snapshot, sent from the perception thread ---
-        s.core->SetSnapshotObserver([&s, &o](int64_t seq, int64_t ts, const pmt_object_t* objs, int32_t n) {
+        // Outlines (SKIN-01): after the snapshot, each changed outline once, and every outline again every 500 ms
+        // (UDP may drop a bundle; a client that starts late still gets them). Perception thread only.
+        struct SentOutline {
+            uint32_t version = 0;
+            std::chrono::steady_clock::time_point at;
+        };
+        auto sentOutlines = std::make_shared<std::map<int, SentOutline>>();
+        s.core->SetSnapshotObserver([&s, &o, sentOutlines](int64_t seq, int64_t ts, const pmt_object_t* objs, int32_t n) {
             s.lastSeq.store(seq);
             s.lastTs.store(ts);
             for (const auto& b : proto::BuildSnapshotBundles(seq, ts, objs, n)) {
@@ -199,6 +222,31 @@ int Service::Run() {
                 s.bundlesSent.fetch_add(1);
             }
             s.snapshotsSent.fetch_add(1);
+            const auto now = std::chrono::steady_clock::now();
+            std::map<int, SentOutline> keep;
+            std::vector<Vec2> pts;
+            std::vector<float> xy;
+            for (int32_t i = 0; i < n; ++i) {
+                const int id = objs[i].trackId;
+                uint32_t ver = 0;
+                if (!s.core->GetOutline(id, &pts, &ver))
+                    continue;
+                auto it = sentOutlines->find(id);
+                if (it != sentOutlines->end() && it->second.version == ver &&
+                    now - it->second.at < std::chrono::milliseconds(500)) {
+                    keep.emplace(id, it->second);
+                    continue;
+                }
+                xy.clear();
+                for (const Vec2& p : pts) {
+                    xy.push_back(static_cast<float>(p.x));
+                    xy.push_back(static_cast<float>(p.y));
+                }
+                for (const auto& b : proto::BuildOutlineBundles(id, static_cast<int32_t>(ver & 0x7fffffffu), xy))
+                    s.out.SendTo(o.oscOut, b.data(), b.size());
+                keep.emplace(id, SentOutline{ver, now});
+            }
+            sentOutlines->swap(keep);
         });
         if (Result r = s.core->Start(&st); !r) {
             log::Error("cannot start the frame source: " + r.message);
@@ -384,7 +432,9 @@ int Service::Run() {
             }
             if (now >= nextStats) {
                 nextStats += std::chrono::milliseconds(o.statsIntervalMs);
-                sendMsg(proto::MakeStats(s.core->Stats()));
+                const StatsReport sr = s.core->Stats();
+                sendMsg(proto::MakeStats(sr));
+                sendMsg(proto::MakeStatus(sr.calibFlags));
                 sendHealth();
             }
             // Health check at start (C6): once as soon as a corner marker was seen, or give up after 10 s.

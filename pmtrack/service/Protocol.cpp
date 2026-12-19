@@ -4,6 +4,7 @@
  */
 #include "Protocol.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace pmt::service::proto {
@@ -36,6 +37,7 @@ Message MakeStats(const StatsReport& r) {
 }
 
 Message MakeHealth(float driftMm, bool flagged) { return {kHealth, {Arg::Float(driftMm), Arg::Int(flagged ? 1 : 0)}}; }
+Message MakeStatus(int32_t flags) { return {kStatus, {Arg::Int(flags)}}; }
 Message MakeCmd(const std::string& cmd) { return {kCmd, {Arg::Str(cmd)}}; }
 
 std::vector<std::vector<uint8_t>> BuildSnapshotBundles(int64_t seq, int64_t ts, const pmt_object_t* objs,
@@ -63,9 +65,59 @@ std::vector<std::vector<uint8_t>> BuildSnapshotBundles(int64_t seq, int64_t ts, 
     return out;
 }
 
+std::vector<std::vector<uint8_t>> BuildOutlineBundles(int32_t trackId, int32_t version, const std::vector<float>& xy,
+                                                      size_t maxSize) {
+    std::vector<std::vector<uint8_t>> out;
+    const int n = static_cast<int>(xy.size() / 2);
+    if (xy.size() % 2 != 0 || n < 3 || n > kOutlineMaxPoints)
+        return out;
+    osc::BundleBuilder b(osc::kTimeTagImmediately, maxSize);
+    for (int first = 0; first < n; first += kOutlinePointsPerMessage) {
+        Message m{kOutline, {Arg::Int(trackId), Arg::Int(version), Arg::Int(first), Arg::Int(n)}};
+        for (int k = first; k < n && k < first + kOutlinePointsPerMessage; ++k) {
+            m.args.push_back(Arg::Float(xy[static_cast<size_t>(2 * k)]));
+            m.args.push_back(Arg::Float(xy[static_cast<size_t>(2 * k + 1)]));
+        }
+        if (!b.Add(m)) {
+            if (b.count() == 0)
+                return {}; // cannot fit even alone (tiny maxSize)
+            out.push_back(b.data());
+            b.Reset();
+            if (!b.Add(m))
+                return {};
+        }
+    }
+    out.push_back(b.data());
+    return out;
+}
+
 namespace {
 bool Is(const Message& m, const char* addr, const char* tags) { return m.address == addr && m.Tags() == tags; }
 } // namespace
+
+bool ParseOutline(const Message& m, int32_t* trackId, int32_t* version, int32_t* firstPoint, int32_t* totalPoints,
+                  std::vector<float>* xy) {
+    if (m.address != kOutline || m.args.size() < 6 || m.args.size() > 4 + 2 * kOutlinePointsPerMessage ||
+        m.args.size() % 2 != 0)
+        return false;
+    const std::string tags = m.Tags();
+    if (tags.compare(0, 4, "iiii") != 0 || tags.find_first_not_of('f', 4) != std::string::npos)
+        return false;
+    const int32_t first = m.args[2].i, total = m.args[3].i;
+    const int32_t count = static_cast<int32_t>((m.args.size() - 4) / 2);
+    if (total < 3 || total > kOutlineMaxPoints || first < 0 || first + count > total)
+        return false;
+    for (size_t i = 4; i < m.args.size(); ++i)
+        if (!std::isfinite(m.args[i].f))
+            return false;
+    *trackId = m.args[0].i;
+    *version = m.args[1].i;
+    *firstPoint = first;
+    *totalPoints = total;
+    for (size_t i = 4; i < m.args.size(); ++i)
+        xy->push_back(m.args[i].f);
+    return true;
+}
 
 bool ParseFrame(const Message& m, int64_t* seq, int64_t* ts, int32_t* count) {
     if (!Is(m, kFrame, "hhi"))
@@ -124,6 +176,13 @@ bool ParseHealth(const Message& m, float* d, int32_t* f) {
         return false;
     *d = m.args[0].f;
     *f = m.args[1].i;
+    return true;
+}
+
+bool ParseStatus(const Message& m, int32_t* flags) {
+    if (!Is(m, kStatus, "i"))
+        return false;
+    *flags = m.args[0].i;
     return true;
 }
 

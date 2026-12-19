@@ -1215,3 +1215,134 @@ highgui still builds, without a GUI backend on Linux. When the vcpkg baseline mo
 as a local proxy for gcc `-Wsign-conversion` (no Linux toolchain on the dev PC): one was a real int64/size_t division.
 
 **Consequences.** Linux CI builds a 19-package OpenCV; anything needing OpenCV GUI on Linux would have to add `gtk` back.
+## D-072 2026-12-18 - Live OAK source is a runtime-loaded plugin with a C ABI (M2-01)
+
+**Decision:** (1) All DepthAI code lives in `pmtrack/oak/OakPlugin.cpp`, built as the separate DLL `PMTrackOak` (option
+`PMTRACK_BUILD_OAK_PLUGIN`, default OFF, needs depthai-core v2.32, D-018/D-033). PMTrack loads it at runtime through the plain-C table in
+`include/PMTrack/Device/OakPluginAbi.h` (ABI version 1). **Why:** prebuilt depthai-core passes `std::string`/`std::vector` across its DLL
+boundary and so needs the dynamic CRT, while PMTrack builds with the static CRT (same reason as `PMSDKOakCamera`, D-044); the plugin keeps
+both worlds apart, PMTrack builds and tests with no DepthAI installed, and a v3 port touches only the plugin. (2) `OakFrameSource` (core, no
+DepthAI types) owns the watchdog and reconnect: no frame for 1 s or an explicit LOST => link lost; device closed; reopen with backoff
+0.5/1/2/4/5 s (capped), forever by default (`retries=N` gives up and sets `Failed()`). A new `IFrameSource::SetLinkListener` lets the tracker
+report `deviceState` 3 while the link is down and 1 when frames resume (C API unchanged). (3) Live is selected by an empty `replayPath` (as
+frozen in docs/06) or `oak:<options>` (fps, exp, iso, dot, flood, mains, plugin, retries). A missing plugin or camera fails
+`pmt_tracker_start` with `PMT_ERROR_DEVICE` ("live device: ..."). (4) The IR image is the **rectified left** frame (aligned with depth),
+not the raw mono. (5) Device and USB frame drops are counted from gaps in the device sequence number.
+**Status:** host logic fully tested with a fake device (25x repeat stable). The plugin compiles against depthai-core v2.32.0 (win64 package in
+`build/deps`) and ran on the OAK-D-PRO-W (USB 3): 1280x800 subpixel depth + rectified-left IR at **30 fps, 0 drops** with the device
+post-filters off (option `post=0`, default); with the DEFAULT preset's post-filters on the stereo node tops out at 16 fps. Median filter,
+L-R check and queue size do not change the rate. IR intensities are 0..1 (v2.32 API; mA variants deprecated). Still open: 30-minute soak,
+unplug/replug on hardware, per-frame dot/flood alternation. Tests must never depend on an installed plugin: with PMTrackOak.dll deployed an
+empty source opens the real camera (a service test hung on this), so tests use an explicit missing plugin path.
+
+## D-073 2026-12-18 - Mold templates: canonical pose, file format and cache (M4-02)
+
+**Decision:** (1) **Canonical pose** = the STL's own origin and axes: mm, +Z up, base on z = 0 (within 0.5 mm; otherwise rejected unless
+`ground` is set), +X is the canonical X. The tracker will report x, y, theta of that origin, and the Unity twin must use the same
+convention. (2) **Template** = square odd grid (n = 2K+1, K = ceil(R/cell)+1 with R the largest vertex distance from the origin, so any
+rotation about the origin stays inside), cell 4 mm by default (same as the depth height map), float32 mm, value = maximum surface height at
+the cell centre (0 = no model). Rasterised per triangle with barycentric tests, max over triangles, so the result does not depend on triangle
+order. (3) **File** `content/objects/<id>/template_<cell>mm.bin`, 40-byte header (magic PMTPLT01, version, n, cell, max height, footprint
+area above 8 mm, source hash) plus the heights; no timestamps, so regeneration is byte-identical. (4) **Cache validity** = FNV-1a hash of the
+STL bytes plus cell size, ground flag and format version, stored in the header; a missing, corrupt or stale file is regenerated, written to
+`*.tmp` and renamed. `pmtrack_template_gen <catalogue> [--cell] [--ground] [--force] [--check]` regenerates all molds; `--check` writes
+nothing and fails when stale (for CI). (5) Safety: `model` must be a relative path inside the object folder (no absolute path, no `..`),
+STL limits 256 MB / 5 M triangles / finite coordinates within 10 m, templates are validated on read. A model not taller than 8 mm anywhere
+is rejected (the depth channel could not see it); a model height more than 2 mm off `heightMm` in object.json is a warning.
+`ObjectType::dirPath` (new) holds the folder of object.json. Rasterising 200 000 triangles takes about 80 ms.
+**Consequence:** BT-55 (MoldMatcher) consumes `HeightTemplate` (+ `HeightHistogram`, area and max height for gating); the printed molds'
+STL files must be exported in this convention.
+
+## D-074 2026-12-18 - Mold matcher: gate, NCC sweep, ICP, NCC polish (M4-03)
+
+**Decision:** `MoldFitter` (an `IObjectFitter`, tried before the book fitter when the catalogue has molds with an STL) works on the filtered
+height map. (1) **Gate** per type: footprint area ratio 0.6-1.5, max height within 10 mm, and the **earth-mover distance** of the height
+distributions <= 8 mm. A histogram L1 distance was tried first and is wrong: a flat top on a bin edge flips bins under a 2 mm depth bias.
+(2) **NCC sweep**: zero-mean NCC of the observed patch against the template rotated by theta (5 deg steps over the symmetry period, then +-5 deg at
+0.5 deg around the three best coarse peaks), footprint centroids aligned, NaN cells skipped, cells where neither side is above 8 mm ignored.
+(3) The centroid anchor is only good to about a cell, so (x, y, theta) are refined on the NCC with a shrinking pattern search (3 mm / 1 deg down to
+0.2 mm). (4) **3-DOF ICP** on the observed points above 8 mm against the template's footprint cells (3D nearest neighbour, trimmed at 14 mm,
+closed-form 2D rigid fit) with a free height offset |dz| <= 6 mm for the stereo depth bias. (5) ICP snaps to cell centres and is biased at the sub-cell level, so
+the final pose is **polished on the NCC** (1 mm / 0.5 deg down to 0.05 mm) and the residual RMS and dz are re-measured at that pose. (6) Accept if NCC >= 0.75,
+RMS <= 3 mm and >= 70 % of the observed points found a partner; best score over types and peaks wins. c2/c4 types are searched over their period and
+reported in [0, 360/k). Pose = STL origin and axes (D-073). Confidence = mean of NCC and (1 - RMS/3).
+`IObjectFitter::FitWithMap(blob, HeightMapView)` is the new optional entry point (default forwards to `Fit`); `DepthPerception` passes the view.
+At runtime templates come from the cache or are generated in memory (`TemplateOptions::writeCache = false`); a bad STL only disables that mold (warning).
+**Measured (synthetic asymmetric 80x50x35 mm mold, 1 mm noise, -2 mm bias, 60 random poses):** found 60/60, position error mean 0.26 / max 0.93 mm, angle error mean 0.29 /
+max 1.4 deg, about 6 ms per blob with one type and 20 ms with three. **Not yet measured:** real printed molds, real depth noise and edge behaviour; the plan's 2 mm texture
+accuracy (M4 acceptance) is a real-rig test (BT-57).
+
+## D-075 2026-12-18 - Kiosk supervisor and plan-8 failure handling, service side (M7-02, M7-03)
+
+**Decision:** (1) **Health flags** (`HealthMonitor`, pure logic): `PMT_STATS_FLAG_LOW_DEPTH` (2) when the smoothed share of play-area cells
+with depth drops below 60 % (cleared above 70 %, not in the first 15 frames: sunlight or IR flooding), and `PMT_STATS_FLAG_OVERLOAD` (4) when
+perception p95 exceeds 28 ms; while overloaded glyph detection runs on every second frame (depth keeps running), cleared below 0.8 x budget
+after at least 150 frames (no flapping). Overload degrade is off for lossless sources so fast replays stay deterministic. Both are additive bits
+of `pmt_stats_ex_t::flags` (frozen layout unchanged). (2) **OSC**: additive `/pm/v1/status i` (the flag bits) with every stats message.
+(3) **Kiosk supervisor** (`pmtrack/tools/kiosk`, Windows PowerShell 5.1): per-user logon scheduled task (no admin, no service, does not touch
+passwords or auto-login, which stays an OS setting) starts `PMTrackService` (waits for "tracker started") and the Unity player and restarts
+whichever exits with backoff (1 s doubling to 30 s, reset after a quiet 120 s); service exits 2-5 (arguments, security, rig, catalogue) are
+fatal and stop it, as does more than 20 starts of one child in an hour, so a broken install is visible instead of looping. Child arguments are
+quoted with the standard Windows rules (PowerShell 5.1's `Start-Process -ArgumentList` does not quote array items; found when a path with a
+space was split). **Verified:** ctest 443/443, fault tests 5x stable, kiosk self-test 39/39 (fake children), and the supervisor against the real
+PMTrackService: ready detection, restart 1 s after a kill, fatal stop on a corrupt rig in a path with spaces, nothing left running.
+**Not done:** the Unity side of plan 8 (app shows "tracking restarting" / low-depth / overload banners and keeps the last state), a cold-boot
+test on the kiosk PC, and the 8-hour soak (M7-05). The installer was not run on this PC (it registers a logon task; owner action).
+
+
+## D-076 2026-12-18 - Bench findings: depth under projection, generic objects, silhouette channel, T_cam_table convention
+
+**Context:** first test on a real bench rig (OAK-D Pro W about 0.93 m above a white, translucent desk top; SMX projector at 1280x720
+with keystone; Unity Liquid on top). Depth on the lit table was unusable: the projector light swamps the IR dot pattern (the stereo
+cameras see visible light) and the surface biases stereo, so the empty table read as 10-20 mm stripes and patches that drift with the
+projected content; with the projector dark the same table fitted a plane to 2 mm.
+
+**Decision (all opt-in; defaults unchanged):** (1) **`GenericFitter`**, last in the depth fitter list and only when the catalogue holds
+`object.generic` (class book): any solid non-arm blob no class took becomes a candidate (rectangle pose, min area 2000 mm2). (2) **Empty-table
+reference** in `DepthChannel` (`DepthConfig::backgroundFrames`, service `--bg-frames n`): the first n frames are averaged per cell and
+subtracted from later ones, cancelling a static surface bias; no blobs while learning; kept across `Reset()`; `RelearnBackground()`.
+Service `--depth-threshold mm` too. (3) **`SilhouetteChannel`** (service `--silhouette`, `--silhouette-dark pct`): objects as dark shapes
+against the projection in the IR image (median 5 removes the dots; local brightness by max filter; dark below 40 % of it; table grid through a
+pixel LUT on the plane z = 0; pieces within 16 mm grouped; area 1500..150000 mm2). Its `object.generic` candidates replace the depth ones of
+that type, depth arm zones are ignored in this mode, and frames that carry depth but no IR (the plugin pairs IR only when it has already
+arrived) reuse the last result for up to 3 frames. Limits: needs bright content around objects, light objects are missed, hands are objects,
+tall objects show parallax. (4) **Rig transform convention: OPEN.** docs (PMArtGen docs/06, rig.schema.json, D-061 text) define T_a_b as
+a -> b, so T_cam_table is the camera pose. `pmt::TableFrame`, the SDK C# calibration (`PMSDKTableFrame`, `PMSDKRigMath` composition) and
+`pmtrack_replay` use table -> camera; PMArtGen's `ProjectorRig` reads T_proj_table as the pose. The symmetric sim rig hides it. Not changed
+here: needs an owner decision before real calibration; the bench rig file states which way each matrix is written.
+
+**Verified:** ctest 449/449 (new `SilhouetteTests.cpp`: detection pose/size, empty/dark/speck rejection, grouping, generic fitter, background
+learning and bias cancellation). Live: empty lit table 0 false tracks; three to four dark objects held steady with hands off (0 new tracks in
+20 s), projected markers landing on the objects after the convention workaround.
+
+## D-077 2026-12-19 - Rig transform convention: T_x_table maps table -> x (owner decision)
+
+**Context:** D-076 (4) left the convention open: the docs said `T_a_b` maps a into b (so `T_cam_table` would be the camera pose), while
+every SDK reader and writer (`pmt::TableFrame`, `RigProfile`, `PMSDKTableFrame`, `PMSDKTablePose`, `PMSDKRigMath`, `pmtrack_replay`) uses
+table -> camera / projector. PMArtGen's ArtGen `ProjectorRig` was the only reader that took `T_proj_table` as a pose.
+
+**Decision (owner, 2026-12-19):** follow the code. `T_a_b` maps points FROM b INTO a (`p_a = T_a_b * p_b`): `T_cam_table` and
+`T_proj_table` are the OpenCV extrinsics `[R|t]` of the camera / projector; their poses in the table frame are the inverses. The SDK
+code is unchanged; this repo's copy of `rig.schema.json` (test data) now says so. PMArtGen side: docs/06 section 1, its schema, ArtGen
+(inverts `T_proj_table` to place the Unity camera) and the bench rig file (PMArtGen D-26). The sim rig's matrices are their own inverse,
+so no rig file in the SDK changes.
+
+## D-078 2026-12-19 - Exact object outlines (SKIN-01): silhouette contours, tracker frame, /pm/v1/outline, C API
+
+**Context:** the PMArtGen owner approved an "object skin" feature so projection fits each object's real shape (PMArtGen D-27,
+board BT-80). Step 1 is the 2D outline on the table plane; height (3D skin) and structured-light scans follow.
+
+**Decision:** (1) `SilhouetteChannel` traces each object group's dark cells (closing radius = half the group gap, so pieces
+that were grouped stay one shape), on the mask upsampled 4x, keeps the largest outer contour and simplifies it (Douglas-Peucker,
+2 mm, raised until <= 64 points); `ObjectCandidate::outline` holds it counter-clockwise in the candidate's local frame
+(`TraceGridOutline`, `ToLocalFrame` are public for tests). (2) `TrackManager` re-expresses it in the frame of the pose it REPORTS
+(filtered theta wrapped to the class period: frame + outline reproduce the measured shape even across the 0/180 wrap), takes a new
+one every measurement while the object moves and at most every 500 ms while PLACED, and versions it (new version only when the
+point count changes or a point moves > 1 mm). (3) `TrackerCore` publishes the outlines of each snapshot under a mutex just before
+the snapshot; `GetOutline`, C API `pmt_tracker_get_outline` (additive, `PMT_MAX_OUTLINE_POINTS` 64). (4) OSC, additive:
+`/pm/v1/outline i i i i [f f]x1..6` (trackId, version, firstPoint, totalPoints, points) in one bundle after the snapshot, on change
+and every 500 ms; at most 16 arguments per message because the Unity v1 decoder accepts no more, so old clients decode and ignore it.
+
+**Verified:** pmtrack_tests 252/252 (new `SkinOutlineTests.cpp`: rectangle on cell edges, L-shape concavity kept, gap bridging,
+point limit, local-frame round trip, silhouette outlines of a rotated rectangle and an L within the 4 mm grid, tracker frame across
+the theta wrap and the placed freeze, OSC round trip and malformed parts). Live: not yet (needs the projector on).

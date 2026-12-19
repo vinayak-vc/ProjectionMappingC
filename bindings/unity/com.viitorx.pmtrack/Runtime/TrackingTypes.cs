@@ -49,9 +49,48 @@ namespace ViitorX.PMTrack
         }
     }
 
+    /// <summary>
+    /// Exact footprint outline of a tracked object (SKIN-01, /pm/v1/outline): a simple polygon, counter-clockwise seen
+    /// from above, in the object's LOCAL frame (mm, origin at the reported x/y, +X along the reported theta). Immutable;
+    /// a new instance replaces it when the shape changes (<see cref="Version"/> changes).
+    /// </summary>
+    public sealed class ObjectOutline
+    {
+        /// <summary>Track the outline belongs to.</summary>
+        public readonly int TrackId;
+        /// <summary>Changes whenever the outline changes.</summary>
+        public readonly int Version;
+        /// <summary>x0, y0, x1, y1, ... (mm, local frame). At least 3 points.</summary>
+        public readonly float[] PointsXY;
+
+        /// <summary>Creates an outline; <paramref name="xy"/> is copied.</summary>
+        public ObjectOutline(int trackId, int version, float[] xy)
+        {
+            if (xy == null || xy.Length < 6 || xy.Length % 2 != 0) throw new ArgumentException("an outline needs at least 3 x/y points", nameof(xy));
+            TrackId = trackId; Version = version; PointsXY = (float[])xy.Clone();
+        }
+
+        /// <summary>Number of points.</summary>
+        public int Count => PointsXY.Length / 2;
+    }
+
+    /// <summary>Optional interface of sources that report exact object outlines (the OSC source).</summary>
+    public interface IOutlineSource
+    {
+        /// <summary>Latest outline of a track. False when it has none (cards, depth-only objects, older services).</summary>
+        bool TryGetOutline(int trackId, out ObjectOutline outline);
+    }
+
     /// <summary>Per-source statistics for the HUD and diagnostics.</summary>
     public struct TrackingStats
     {
+        /// <summary><see cref="statusFlags"/> bit: calibration drift (/pm/v1/status, docs/06 §3).</summary>
+        public const int FlagCalibDrift = 1;
+        /// <summary><see cref="statusFlags"/> bit: low depth coverage (sunlight?).</summary>
+        public const int FlagLowDepth = 2;
+        /// <summary><see cref="statusFlags"/> bit: tracker overloaded.</summary>
+        public const int FlagOverload = 4;
+
         public float snapshotFps;
         public int objectCount;
         public long droppedSnapshots;
@@ -64,5 +103,7 @@ namespace ViitorX.PMTrack
         public int deviceDroppedFrames;
         /// <summary>Raw wire deviceState: 0 stopped, 1 running, 2 replay ended, 3 device lost (docs/06 §3).</summary>
         public int deviceState;
+        /// <summary>Bit field of <see cref="FlagCalibDrift"/> (1), <see cref="FlagLowDepth"/> (2), <see cref="FlagOverload"/> (4).</summary>
+        public int statusFlags;
     }
 }

@@ -216,6 +216,35 @@ namespace ViitorX.PMTrack.Tests
         }
 
         [Test]
+        public void Tick_CalibrationFails_SendsAcquireWithoutWaitingForTheCamera()
+        {
+            // The camera never reports Tracking again: a blocking re-acquire would spin until the timeout.
+            var sent = new List<string>();
+            TrackingState state = TrackingState.Tracking;
+            double now = 0.0;
+            int statePollsAfterFailure = -1;
+            var ctrl = new OscTrackerControl(
+                cmd => { sent.Add(cmd); if (cmd == "release_device") state = TrackingState.Stopped; return true; },
+                // Each poll after the failure advances the clock 1 s, so a blocking wait ends at the timeout instead of hanging.
+                getState: () => { if (statePollsAfterFailure >= 0) { statePollsAfterFailure++; now += 1.0; } return state; },
+                clockSeconds: () => now,
+                timeoutSeconds: 5.0,
+                pollSleepMs: 0);
+            var wizard = new PMTrackCalibrationWizard(ctrl, new FakeCalibrationRunner { FailCalibration = true });
+
+            Assert.IsTrue(wizard.Begin(new CalibrationInput { OutputPath = "unused.json" }));
+            Assert.IsTrue(wizard.Tick());          // release confirmed -> calibrating
+            statePollsAfterFailure = 0;
+            Assert.IsFalse(wizard.Tick());         // calibration fails
+
+            Assert.AreEqual(CalibrationWizardStep.Failed, wizard.CurrentStep);
+            Assert.IsFalse(wizard.IsRunning);
+            CollectionAssert.AreEqual(new[] { "release_device", "acquire_device" }, sent);
+            Assert.AreEqual(0, statePollsAfterFailure, "no waiting for the camera inside a frame tick");
+            Assert.AreEqual(0.0, now);
+        }
+
+        [Test]
         public void OscTrackerControl_TimesOutOnReleaseWhenStateStaysTracking()
         {
             double now = 0.0;

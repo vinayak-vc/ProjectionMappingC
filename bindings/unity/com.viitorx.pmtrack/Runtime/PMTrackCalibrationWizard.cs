@@ -674,10 +674,17 @@ namespace ViitorX.PMTrack
 
         private CalibrationWizardResult Fail(string message, bool reacquire = false)
         {
+            // A failure inside the frame-ticked flow must not block Unity's main thread: there the camera is
+            // handed back with BeginAcquire (command sent, not waited for). Run() keeps the confirmed, blocking re-acquire.
+            bool fromTick = _phase != AsyncPhase.None;
             _phase = AsyncPhase.None;
             if (reacquire)
             {
-                if (!_tracker.AcquireDevice(out string acqErr) && !string.IsNullOrEmpty(acqErr))
+                string acqErr;
+                bool ok = fromTick && _tracker is IPMTAsyncTrackerControl asyncTracker
+                    ? asyncTracker.BeginAcquire(out acqErr)
+                    : _tracker.AcquireDevice(out acqErr);
+                if (!ok && !string.IsNullOrEmpty(acqErr))
                     message += " (Also failed to re-acquire device: " + acqErr + ")";
             }
             LastError = message;

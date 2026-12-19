@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/vinayak-vc/PMArtGen/schemas/rig.schema.json",
   "title": "PMArtGen rig calibration profile (pmartgen.rig/1)",
-  "description": "Camera + projector calibration in the table frame (plan §2, §3.4, §5). Units: mm, pixels. Convention: T_a_b is a 4x4 row-major rigid transform mapping points FROM frame a INTO frame b (p_b = T_a_b * p_a). Camera/projector frames follow OpenCV (+X right, +Y down, +Z forward). Table frame: origin at play-surface centre, +X towards the 'A' end, +Y across, +Z up.",
+  "description": "Camera + projector calibration in the table frame (plan §2, §3.4, §5). Units: mm, pixels. Convention: T_a_b is a 4x4 row-major rigid transform mapping points FROM frame b INTO frame a (p_a = T_a_b * p_b), so T_cam_table / T_proj_table take table points into the camera / projector frame (D-077). Camera/projector frames follow OpenCV (+X right, +Y down, +Z forward). Table frame: origin at play-surface centre, +X towards the 'A' end, +Y across, +Z up.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "rigId", "createdUtc", "table", "cameras", "projectors", "playArea"],

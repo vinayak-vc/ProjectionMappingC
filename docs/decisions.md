@@ -1299,3 +1299,15 @@ here: needs an owner decision before real calibration; the bench rig file states
 **Verified:** ctest 449/449 (new `SilhouetteTests.cpp`: detection pose/size, empty/dark/speck rejection, grouping, generic fitter, background
 learning and bias cancellation). Live: empty lit table 0 false tracks; three to four dark objects held steady with hands off (0 new tracks in
 20 s), projected markers landing on the objects after the convention workaround.
+
+## D-077 2026-12-19 - Rig transform convention: T_x_table maps table -> x (owner decision)
+
+**Context:** D-076 (4) left the convention open: the docs said `T_a_b` maps a into b (so `T_cam_table` would be the camera pose), while
+every SDK reader and writer (`pmt::TableFrame`, `RigProfile`, `PMSDKTableFrame`, `PMSDKTablePose`, `PMSDKRigMath`, `pmtrack_replay`) uses
+table -> camera / projector. PMArtGen's ArtGen `ProjectorRig` was the only reader that took `T_proj_table` as a pose.
+
+**Decision (owner, 2026-12-19):** follow the code. `T_a_b` maps points FROM b INTO a (`p_a = T_a_b * p_b`): `T_cam_table` and
+`T_proj_table` are the OpenCV extrinsics `[R|t]` of the camera / projector; their poses in the table frame are the inverses. The SDK
+code is unchanged; this repo's copy of `rig.schema.json` (test data) now says so. PMArtGen side: docs/06 section 1, its schema, ArtGen
+(inverts `T_proj_table` to place the Unity camera) and the bench rig file (PMArtGen D-26). The sim rig's matrices are their own inverse,
+so no rig file in the SDK changes.

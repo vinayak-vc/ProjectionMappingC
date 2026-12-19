@@ -1,5 +1,10 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M3-02 `com.viitorx.pmtrack` Unity package scaffold (branch `feat/bt-41-pmtrack-package`)
+
+- **What**: Scaffolded `bindings/unity/com.viitorx.pmtrack` mirroring `com.viitorx.holotrack` (`package.json` for Unity 6000.3, `Runtime/`, `Editor/`, `Tests/Editor/`). Implemented `PMTrackNative.cs` from `include/PMTrack/C_API/Types.h` + `TrackerAPI.h`, relocated `TrackingTypes.cs` and `ITrackingSource.cs` (`ViitorX.PMTrack`) into `Runtime/`, and added `PMTrackMarshallingTests.cs` (7/7 pass).
+- **Next**: BT-42 (`PMTrackInProcessSource` in `PMArtGen`).
+
 ## 2026-12-18: history rewritten (commit IDs changed)
 
 At the owner's request every commit message was rewritten to remove AI co-author trailers, and the result was force-pushed. Trees, authors and dates are unchanged, but **every commit ID changed**: existing clones must re-clone or `git fetch` + `git reset --hard origin/<branch>`. Commit IDs quoted in these docs were updated; older IDs quoted elsewhere are the pre-rewrite ones. An old-to-new ID map and full pre-rewrite bundles are kept outside the repo on the owner's PC.

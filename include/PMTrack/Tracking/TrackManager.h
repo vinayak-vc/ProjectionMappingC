@@ -71,6 +71,11 @@ struct TrackerConfig {
     double occludedGraceMs = 1500.0;
     double liftedHoldMs = 300.0;
     double occlusionMarginMm = 40.0;
+    // Outlines (SKIN-01): replaced on every measurement while the object moves; while PLACED at most every
+    // outlineRefreshMs, so a resting object's shape does not flicker. A new outline counts as changed (new
+    // version) when its point count differs or a point moved more than outlineChangeMm.
+    double outlineRefreshMs = 500.0;
+    double outlineChangeMm = 1.0;
 };
 
 class TrackManager {
@@ -94,6 +99,14 @@ public:
     const TrackerConfig& config() const noexcept { return cfg_; }
     size_t trackCount() const noexcept { return tracks_.size(); }
 
+    /**
+     * @brief Exact outline of a track (SKIN-01), counter-clockwise, in the LOCAL frame of the pose reported in the
+     *        last Update() (origin x/y, +X along the reported theta), mm.
+     * @param version Receives a number that changes whenever the outline changes (unique across tracks, never 0).
+     * @return nullptr when the track has no outline (unknown id, cards, depth-only objects).
+     */
+    const std::vector<Vec2>* Outline(int trackId, uint32_t* version) const noexcept;
+
 private:
     struct Sample {
         int64_t ts;
@@ -115,6 +128,9 @@ private:
         std::vector<Sample> hist;
         bool dead = false;            ///< Drop at the end of the update (no REMOVED report).
         bool removedReported = false;
+        std::vector<Vec2> outline;    ///< Local frame of the reported pose; empty = none.
+        uint32_t outlineVersion = 0;
+        int64_t outlineTs = 0;        ///< When the outline was last taken.
     };
 
     static double Period(pmt_class_t c) noexcept { return c == PMT_CLASS_BOOK ? 180.0 : 360.0; }
@@ -124,8 +140,10 @@ private:
     void Classify(Track& t, int64_t ts);
     void SnapToWindowMean(Track& t, int64_t ts);
     bool WindowStable(const Track& t, int64_t ts) const;
+    void TakeOutline(Track& t, const ObjectCandidate& c, int64_t ts);
 
     TrackerConfig cfg_;
+    uint32_t outlineSerial_ = 0;
     std::vector<Track> tracks_;
     std::vector<OcclusionZone> zones_;
     int nextId_ = 1;

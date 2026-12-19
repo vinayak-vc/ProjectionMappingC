@@ -117,6 +117,14 @@ public:
     Result HealthCheck(DriftReport* out, pmt_status_t* status);
 
     const SnapshotBuffer& snapshots() const noexcept { return snapshots_; }
+
+    /**
+     * @brief Exact outline of an object of the latest snapshot (SKIN-01): counter-clockwise polygon in the local
+     *        frame of the object's reported pose (origin x/y, +X along theta), mm. Any thread.
+     * @param version Receives a number that changes whenever this outline changes (never 0). Optional.
+     * @return false when the object has no outline (or is not in the latest snapshot).
+     */
+    bool GetOutline(int trackId, std::vector<Vec2>* points, uint32_t* version) const;
     StatsReport Stats() const;
     /** @brief Thresholds of the health flags (LowDepth, Overload); call before Start(). Tests and tools only. */
     void SetHealthConfig(const HealthConfig& cfg) { health_.Configure(cfg); }
@@ -194,6 +202,14 @@ private:
     std::vector<ObjectCandidate> silCands_, fusedCands_;
     int silStaleFrames_ = 1000;                  ///< Frames since silCands_ came from an IR image.
     TrackManager tracker_;
+    // Outlines of the latest snapshot, keyed by track id (written by the perception thread under outlineMutex_).
+    struct OutlineEntry {
+        uint32_t version = 0;
+        std::vector<Vec2> points;
+    };
+    mutable std::mutex outlineMutex_;
+    std::map<int, OutlineEntry> outlines_;
+    void PublishOutlines();
     CardFrame cframe_;
     std::map<int, int> trackStates_;
     PerceptionFrame pframe_;

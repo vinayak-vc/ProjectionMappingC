@@ -27,7 +27,77 @@ bool InsidePolygon(const std::vector<Vec2>& poly, double x, double y) {
     }
     return in;
 }
+constexpr int kTraceScale = 4; // contour traced on the mask upsampled 4x: boundary within 1/8 cell of the cell edge
 } // namespace
+
+std::vector<Vec2> TraceGridOutline(const uint8_t* mask, int cols, int rows, double cellMm, Vec2 origin, int closeCells,
+                                   int maxPoints, double tolMm) {
+    std::vector<Vec2> out;
+    if (mask == nullptr || cols <= 0 || rows <= 0 || !(cellMm > 0.0) || maxPoints < 3)
+        return out;
+    // Pad so the closing (and the contour) never touch the border.
+    const int pad = std::max(0, closeCells) + 2;
+    cv::Mat m(rows + 2 * pad, cols + 2 * pad, CV_8U, cv::Scalar(0));
+    cv::Mat(rows, cols, CV_8U, const_cast<uint8_t*>(mask)).copyTo(m(cv::Rect(pad, pad, cols, rows)));
+    if (closeCells > 0)
+        cv::morphologyEx(m, m, cv::MORPH_CLOSE,
+                         cv::getStructuringElement(cv::MORPH_ELLIPSE, {2 * closeCells + 1, 2 * closeCells + 1}));
+    cv::Mat up;
+    cv::resize(m, up, {m.cols * kTraceScale, m.rows * kTraceScale}, 0, 0, cv::INTER_NEAREST);
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(up, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE);
+    size_t best = contours.size();
+    double bestArea = 0.0;
+    for (size_t i = 0; i < contours.size(); ++i) {
+        const double a = std::fabs(cv::contourArea(contours[i]));
+        if (a > bestArea) {
+            bestArea = a;
+            best = i;
+        }
+    }
+    if (best == contours.size() || contours[best].size() < 3)
+        return out;
+    // Pixel centre (u, v) of the upsampled mask -> table mm. Boundary pixels lie half an upsampled pixel inside the
+    // region edge; that 1/8-cell bias (0.5 mm at 4 mm cells) is below the cell quantisation and is left alone.
+    const double s = cellMm / kTraceScale;
+    std::vector<cv::Point2f> pts;
+    pts.reserve(contours[best].size());
+    for (const cv::Point& p : contours[best])
+        pts.emplace_back(static_cast<float>(origin.x + (p.x + 0.5) * s - pad * cellMm),
+                         static_cast<float>(origin.y + (p.y + 0.5) * s - pad * cellMm));
+    std::vector<cv::Point2f> simple;
+    double eps = std::max(0.25 * s, tolMm);
+    for (int iter = 0; iter < 20; ++iter) {
+        cv::approxPolyDP(pts, simple, eps, true);
+        if (static_cast<int>(simple.size()) <= maxPoints)
+            break;
+        eps *= 1.5;
+    }
+    if (simple.size() < 3 || static_cast<int>(simple.size()) > maxPoints)
+        return out;
+    out.reserve(simple.size());
+    double area2 = 0.0;
+    for (size_t i = 0; i < simple.size(); ++i) {
+        const cv::Point2f& a = simple[i];
+        const cv::Point2f& b = simple[(i + 1) % simple.size()];
+        area2 += static_cast<double>(a.x) * b.y - static_cast<double>(b.x) * a.y;
+        out.push_back({a.x, a.y});
+    }
+    if (area2 < 0.0) // table frame: +X right, +Y up; counter-clockwise = positive area
+        std::reverse(out.begin(), out.end());
+    return out;
+}
+
+std::vector<Vec2> ToLocalFrame(const std::vector<Vec2>& table, double x, double y, double thetaDeg) {
+    const double r = thetaDeg * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
+    std::vector<Vec2> out;
+    out.reserve(table.size());
+    for (const Vec2& p : table) {
+        const double dx = p.x - x, dy = p.y - y;
+        out.push_back({c * dx + s * dy, -s * dx + c * dy});
+    }
+    return out;
+}
 
 struct SilhouetteChannel::Impl {
     SilhouetteConfig cfg;
@@ -36,7 +106,7 @@ struct SilhouetteChannel::Impl {
     int cols = 0, rows = 0;
     std::vector<int32_t> lut; // pixel -> grid cell inside the play area, -1 = none
     std::vector<uint16_t> total, dark;
-    cv::Mat med, small, bg, bgFull, grid, groups, labels, stats, centroids;
+    cv::Mat med, small, bg, bgFull, grid, groups, labels, stats, centroids, sub;
     double ms = 0.0;
 };
 
@@ -176,6 +246,24 @@ bool SilhouetteChannel::Process(const uint8_t* ir, int w, int h, std::vector<Obj
         c.shortMm = std::min(rr.size.width, rr.size.height) + m.cfg.cellMm;
         c.confidence = 0.6;
         c.blobId = i;
+        if (m.cfg.outlineMaxPoints >= 3) {
+            // This group's own dark cells inside its bounding box (the box of the dilated group covers them).
+            const int bx = m.stats.at<int32_t>(i, cv::CC_STAT_LEFT), by = m.stats.at<int32_t>(i, cv::CC_STAT_TOP);
+            const int bw = m.stats.at<int32_t>(i, cv::CC_STAT_WIDTH), bh = m.stats.at<int32_t>(i, cv::CC_STAT_HEIGHT);
+            m.sub.create(bh, bw, CV_8U);
+            for (int y = 0; y < bh; ++y) {
+                const int32_t* lab = m.labels.ptr<int32_t>(by + y) + bx;
+                const uint8_t* dk = m.grid.ptr<uint8_t>(by + y) + bx;
+                uint8_t* dst = m.sub.ptr<uint8_t>(y);
+                for (int x = 0; x < bw; ++x)
+                    dst[x] = (lab[x] == i && dk[x] != 0) ? 255 : 0;
+            }
+            const std::vector<Vec2> poly =
+                TraceGridOutline(m.sub.data, bw, bh, m.cfg.cellMm, {m.x0 + bx * m.cfg.cellMm, m.y0 + by * m.cfg.cellMm},
+                                 gapCells /* closing radius: bridges gaps up to groupGapMm */, m.cfg.outlineMaxPoints, m.cfg.outlineToleranceMm);
+            if (!poly.empty())
+                c.outline = ToLocalFrame(poly, c.x, c.y, c.thetaDeg);
+        }
         out->push_back(std::move(c));
     }
     m.ms = NowMs() - t0;

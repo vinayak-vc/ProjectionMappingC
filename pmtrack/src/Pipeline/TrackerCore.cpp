@@ -271,6 +271,10 @@ void TrackerCore::Stop() {
     running_.store(false);
     stats_.SetDeviceState(0);
     // Publish an empty snapshot so consumers do not keep stale objects after stop.
+    {
+        std::lock_guard<std::mutex> outlineLock(outlineMutex_);
+        outlines_.clear();
+    }
     snapshots_.Publish(++publishSeq_, 0, nullptr, 0);
     source_.reset();
     ring_.reset();
@@ -574,7 +578,38 @@ void TrackerCore::ProcessRealPath(const Frame& f) {
     PublishObjects(f);
 }
 
+void TrackerCore::PublishOutlines() {
+    std::lock_guard<std::mutex> lock(outlineMutex_);
+    std::map<int, OutlineEntry> next;
+    for (int i = 0; i < objectCount_; ++i) {
+        const int id = objects_[static_cast<size_t>(i)].trackId;
+        uint32_t ver = 0;
+        const std::vector<Vec2>* pts = tracker_.Outline(id, &ver);
+        if (pts == nullptr)
+            continue;
+        auto it = outlines_.find(id);
+        if (it != outlines_.end() && it->second.version == ver)
+            next.emplace(id, std::move(it->second)); // unchanged: no copy of the points
+        else
+            next.emplace(id, OutlineEntry{ver, *pts});
+    }
+    outlines_.swap(next);
+}
+
+bool TrackerCore::GetOutline(int trackId, std::vector<Vec2>* points, uint32_t* version) const {
+    std::lock_guard<std::mutex> lock(outlineMutex_);
+    auto it = outlines_.find(trackId);
+    if (it == outlines_.end())
+        return false;
+    if (points != nullptr)
+        *points = it->second.points;
+    if (version != nullptr)
+        *version = it->second.version;
+    return true;
+}
+
 void TrackerCore::PublishObjects(const Frame& f) {
+    PublishOutlines(); // before the snapshot, so an observer / reader of seq N finds N's outlines
     snapshots_.Publish(++publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);
     if (observer_)
         observer_(publishSeq_, f.deviceTimestampUs, objects_.data(), objectCount_);

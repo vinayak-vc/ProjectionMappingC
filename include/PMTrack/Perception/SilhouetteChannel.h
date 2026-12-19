@@ -37,7 +37,23 @@ struct SilhouetteConfig {
     double minAreaMm2 = 1500.0;  ///< Smaller components are noise.
     double groupGapMm = 16.0;    ///< Dark pieces closer than this are one object (light parts split dark objects).
     double maxAreaMm2 = 150000.0; ///< Larger ones (an arm across the table, the projector switched off) are ignored.
+    /// Outline (SKIN-01): the group's dark cells with gaps up to groupGapMm closed, traced at 1/4 cell and
+    /// simplified (Douglas-Peucker) to at most this many points. 0 = no outline.
+    int outlineMaxPoints = 64;
+    double outlineToleranceMm = 2.0; ///< Douglas-Peucker tolerance (raised if the point limit needs it).
 };
+
+/**
+ * @brief Outline of one binary region on a grid (exposed for tests): @p mask (CV_8U, 0/255, rows along +Y) cells of
+ *        @p cellMm with cell (0, 0)'s min corner at @p origin; gaps up to @p closeCells closed; traced at 1/4 cell;
+ *        simplified to <= @p maxPoints with tolerance >= @p tolMm. Returns a counter-clockwise polygon in TABLE mm
+ *        (largest outer contour), or empty when there is none.
+ */
+std::vector<Vec2> TraceGridOutline(const uint8_t* mask, int cols, int rows, double cellMm, Vec2 origin, int closeCells,
+                                   int maxPoints, double tolMm);
+
+/** @brief Table-frame polygon -> local frame of a pose (origin x/y, +X along thetaDeg). */
+std::vector<Vec2> ToLocalFrame(const std::vector<Vec2>& table, double x, double y, double thetaDeg);
 
 class SilhouetteChannel {
 public:

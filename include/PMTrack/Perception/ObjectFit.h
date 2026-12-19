@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "PMTrack/C_API/Types.h"
 #include "PMTrack/Perception/DepthChannel.h"
@@ -30,6 +31,9 @@ struct ObjectCandidate {
     double longMm = 0.0, shortMm = 0.0;
     double confidence = 0.0;      ///< [0, 1].
     int blobId = -1;
+    /// Optional exact footprint outline (SKIN-01): a simple polygon, counter-clockwise, in the candidate's LOCAL
+    /// frame (mm, origin at x/y, +X along thetaDeg). Empty = unknown (the rectangle longMm x shortMm is all there is).
+    std::vector<Vec2> outline;
 };
 
 /** @brief Read-only view of the filtered height map of the frame (table mm; NaN = no data). */

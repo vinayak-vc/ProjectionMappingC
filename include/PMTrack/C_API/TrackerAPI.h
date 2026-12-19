@@ -94,6 +94,24 @@ PMTRACK_API int64_t pmt_tracker_latest_seq(pmt_tracker_t* t);
 PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t* out, int32_t capacity,
                                                  int32_t* outCount, int64_t* outSeq);
 
+/** @brief Most points of an object outline (pmt_tracker_get_outline). */
+#define PMT_MAX_OUTLINE_POINTS 64
+
+/**
+ * @brief Copy the exact outline of an object of the latest snapshot (additive, SKIN-01). Objects found by the
+ *        camera-image (silhouette) channel have one; cards and depth-only objects do not.
+ * @param trackId Track id from pmt_tracker_get_objects.
+ * @param xy Caller array of 2 * @p capacity floats: x0, y0, x1, y1, ... in mm, in the LOCAL frame of the object's
+ *        reported pose (origin x_mm/y_mm, +X along theta_deg), counter-clockwise seen from above.
+ * @param capacity Points that fit in @p xy (PMT_MAX_OUTLINE_POINTS always suffices); must be >= 0.
+ * @param outCount Receives the number of points written; 0 when the object has no outline. Required.
+ * @param outVersion Receives a number that changes whenever the outline changes (0 when none). Optional.
+ * @return PMT_OK (also when there is no outline: outCount 0), PMT_ERROR_INVALID_ARGUMENT when @p capacity is too
+ *         small for the outline (outCount then holds the needed count).
+ */
+PMTRACK_API pmt_status_t pmt_tracker_get_outline(pmt_tracker_t* t, int32_t trackId, float* xy, int32_t capacity,
+                                                 int32_t* outCount, int32_t* outVersion);
+
 /**
  * @brief Copy the current statistics (fps, perception time and latency medians, drops, device state).
  * @param out Destination (required). Thread-safe. deviceState: 0 stopped/not started, 1 running, 2 replay ended (source exhausted), 3 device lost / source failure.

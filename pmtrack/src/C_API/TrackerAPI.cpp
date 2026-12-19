@@ -169,6 +169,34 @@ PMTRACK_API pmt_status_t pmt_tracker_get_objects(pmt_tracker_t* t, pmt_object_t*
     });
 }
 
+PMTRACK_API pmt_status_t pmt_tracker_get_outline(pmt_tracker_t* t, int32_t trackId, float* xy, int32_t capacity,
+                                                 int32_t* outCount, int32_t* outVersion) {
+    return Guard([&]() -> pmt_status_t {
+        if (t == nullptr) { SetError("pmt_tracker_get_outline: null handle"); return PMT_ERROR_INVALID_HANDLE; }
+        if (outCount == nullptr) { SetError("pmt_tracker_get_outline: outCount is null"); return PMT_ERROR_INVALID_ARGUMENT; }
+        if (capacity < 0) { SetError("pmt_tracker_get_outline: negative capacity"); return PMT_ERROR_INVALID_ARGUMENT; }
+        if (capacity > 0 && xy == nullptr) { SetError("pmt_tracker_get_outline: xy is null"); return PMT_ERROR_INVALID_ARGUMENT; }
+        *outCount = 0;
+        if (outVersion != nullptr) *outVersion = 0;
+        std::vector<pmt::Vec2> pts;
+        uint32_t ver = 0;
+        if (!t->core.GetOutline(trackId, &pts, &ver))
+            return PMT_OK;
+        if (static_cast<int64_t>(pts.size()) > capacity) {
+            *outCount = static_cast<int32_t>(pts.size());
+            SetError("pmt_tracker_get_outline: capacity too small");
+            return PMT_ERROR_INVALID_ARGUMENT;
+        }
+        for (size_t i = 0; i < pts.size(); ++i) {
+            xy[2 * i] = static_cast<float>(pts[i].x);
+            xy[2 * i + 1] = static_cast<float>(pts[i].y);
+        }
+        *outCount = static_cast<int32_t>(pts.size());
+        if (outVersion != nullptr) *outVersion = static_cast<int32_t>(ver & 0x7fffffffu);
+        return PMT_OK;
+    });
+}
+
 namespace {
 void FillStats(const pmt::StatsReport& r, pmt_stats_t* out) noexcept {
     std::memset(out, 0, sizeof *out);

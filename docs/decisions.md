@@ -1311,3 +1311,23 @@ table -> camera / projector. PMArtGen's ArtGen `ProjectorRig` was the only reade
 code is unchanged; this repo's copy of `rig.schema.json` (test data) now says so. PMArtGen side: docs/06 section 1, its schema, ArtGen
 (inverts `T_proj_table` to place the Unity camera) and the bench rig file (PMArtGen D-26). The sim rig's matrices are their own inverse,
 so no rig file in the SDK changes.
+
+## D-078 2026-12-19 - Exact object outlines (SKIN-01): silhouette contours, tracker frame, /pm/v1/outline, C API
+
+**Context:** the PMArtGen owner approved an "object skin" feature so projection fits each object's real shape (PMArtGen D-27,
+board BT-80). Step 1 is the 2D outline on the table plane; height (3D skin) and structured-light scans follow.
+
+**Decision:** (1) `SilhouetteChannel` traces each object group's dark cells (closing radius = half the group gap, so pieces
+that were grouped stay one shape), on the mask upsampled 4x, keeps the largest outer contour and simplifies it (Douglas-Peucker,
+2 mm, raised until <= 64 points); `ObjectCandidate::outline` holds it counter-clockwise in the candidate's local frame
+(`TraceGridOutline`, `ToLocalFrame` are public for tests). (2) `TrackManager` re-expresses it in the frame of the pose it REPORTS
+(filtered theta wrapped to the class period: frame + outline reproduce the measured shape even across the 0/180 wrap), takes a new
+one every measurement while the object moves and at most every 500 ms while PLACED, and versions it (new version only when the
+point count changes or a point moves > 1 mm). (3) `TrackerCore` publishes the outlines of each snapshot under a mutex just before
+the snapshot; `GetOutline`, C API `pmt_tracker_get_outline` (additive, `PMT_MAX_OUTLINE_POINTS` 64). (4) OSC, additive:
+`/pm/v1/outline i i i i [f f]x1..6` (trackId, version, firstPoint, totalPoints, points) in one bundle after the snapshot, on change
+and every 500 ms; at most 16 arguments per message because the Unity v1 decoder accepts no more, so old clients decode and ignore it.
+
+**Verified:** pmtrack_tests 252/252 (new `SkinOutlineTests.cpp`: rectangle on cell edges, L-shape concavity kept, gap bridging,
+point limit, local-frame round trip, silhouette outlines of a rotated rectangle and an L within the 4 mm grid, tracker frame across
+the theta wrap and the placed freeze, OSC round trip and malformed parts). Live: not yet (needs the projector on).

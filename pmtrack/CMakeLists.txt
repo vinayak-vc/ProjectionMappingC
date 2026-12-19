@@ -93,6 +93,7 @@ if(PMSDK_BUILD_TESTS)
         tests/FaultTests.cpp
         tests/MoldFitTests.cpp
         tests/SilhouetteTests.cpp
+         tests/SkinOutlineTests.cpp
         tests/MoldTemplateTests.cpp
         tests/OakFrameSourceTests.cpp
         tests/OscTests.cpp

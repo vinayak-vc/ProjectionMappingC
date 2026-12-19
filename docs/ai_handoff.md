@@ -1,5 +1,12 @@
 # AI Agent Handoff Document
 
+## 2026-12-19: exact object outlines, SKIN-01 (branch feat/skin-outline on feat/m2-01-oak-source, D-077, D-078, PMArtGen BT-79/BT-80)
+
+**What**: D-077 records the rig transform convention (`T_x_table` maps table -> x; SDK code unchanged). Outlines: `SilhouetteChannel` traces each object (`TraceGridOutline`, `ToLocalFrame`, `SilhouetteConfig::outlineMaxPoints/outlineToleranceMm`), `ObjectCandidate::outline`, `TrackManager::Outline` (frame of the reported pose, freeze while placed, versions), `TrackerCore::GetOutline`, C API `pmt_tracker_get_outline`, OSC `/pm/v1/outline` (Protocol `BuildOutlineBundles` / `ParseOutline`, sent by the service on change + every 500 ms); tests `pmtrack/tests/SkinOutlineTests.cpp`.
+**Verified**: pmtrack_tests 252/252. Live with the projector off: tracker runs, 0 objects (the silhouette channel needs projected light).
+**Open**: live check with the projector on; outlines from depth blobs (only the silhouette channel makes them today).
+**Next**: SKIN-02 (BT-81) structured-light Calibrate.
+
 ## 2026-12-18: bench rig test, generic objects and silhouette detection (branch feat/m2-01-oak-source, D-076)
 
 **What**: `GenericFit.h/.cpp` (`object.generic` catch-all fitter), empty-table depth reference in `DepthChannel` (`backgroundFrames`, `LearningBackground`, `RelearnBackground`), `SilhouetteChannel.h/.cpp` (dark objects in the IR image) wired in `TrackerCore` (`SetDepthConfig`, `SetSilhouette`), service flags `--bg-frames`, `--depth-threshold`, `--silhouette`, `--silhouette-dark`; tests `pmtrack/tests/SilhouetteTests.cpp`.

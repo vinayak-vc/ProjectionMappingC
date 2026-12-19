@@ -1,7 +1,9 @@
 {
   "name": "vxpmtrack",
   "rootNamespace": "ViitorX.PMTrack",
-  "references": [],
+  "references": [
+    "vxpmsdk"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

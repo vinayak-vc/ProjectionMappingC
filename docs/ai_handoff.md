@@ -1,5 +1,13 @@
 # AI Agent Handoff Document
 
+## 2026-12-18: M3-12 `PMTrackCalibrationWizard` (branch `feat/bt-51-calib-wizard`)
+
+- **What**: Added `PMTrackCalibrationWizard` (`Runtime/PMTrackCalibrationWizard.cs`) in `com.viitorx.pmtrack` (with `com.viitorx.pmsdk` / `vxpmsdk` dependency), `IPMTTrackerControl` / `IPMTAsyncTrackerControl` (`OscTrackerControl`, `InProcessTrackerControl`), `ICalibrationCapture` (`PMSDKOakCalibrationCapture` stub), and `PMSDKTableCalibrationRunner` (C1–C4).
+- **Non-blocking + review fixes**: Added `Begin` / `Tick` non-blocking state machine so Unity's main thread never blocks on `Thread.Sleep`; `OscTrackerControl` supports frame-polled `BeginRelease`/`PollRelease` and `BeginAcquire`/`PollAcquire` (5 s default timeout, replay bypass). `PMSDKRigProfileExport.Write` writes to a temp file in the same directory and atomically replaces `rig_calibration.json`.
+- **Capture gap**: `PMSDKOakCalibrationCapture` is a documented stub because `com.viitorx.pmsdk` has no native ArUco detector (host `IPMSDKMarkerDetector` required) and Gray-code sweeps in `PMSDKCalibrationManager` are coroutine-driven; real hardware capture has not been run.
+- **Tests**: `PMTrackCalibrationWizardTests.cs` 9/9 pass; `vxpmtrack.Tests.Editor` 16/16 pass.
+- **Next**: BT-56 (mold twin rendering in `com.viitorx.artgen`).
+
 ## 2026-12-18: M3-02 `com.viitorx.pmtrack` Unity package scaffold (branch `feat/bt-41-pmtrack-package`)
 
 - **What**: Scaffolded `bindings/unity/com.viitorx.pmtrack` mirroring `com.viitorx.holotrack` (`package.json` for Unity 6000.3, `Runtime/`, `Editor/`, `Tests/Editor/`). Implemented `PMTrackNative.cs` from `include/PMTrack/C_API/Types.h` + `TrackerAPI.h`, relocated `TrackingTypes.cs` and `ITrackingSource.cs` (`ViitorX.PMTrack`) into `Runtime/`, and added `PMTrackMarshallingTests.cs` (7/7 pass).

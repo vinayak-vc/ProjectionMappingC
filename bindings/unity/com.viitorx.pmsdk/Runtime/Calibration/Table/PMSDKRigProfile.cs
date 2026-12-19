@@ -148,7 +148,20 @@ namespace vxpmsdk.Components
             if (!string.IsNullOrEmpty(dir)) {
                 Directory.CreateDirectory(dir);
             }
-            File.WriteAllText(path, ToJson(profile), new System.Text.UTF8Encoding(false));
+            string json = ToJson(profile);
+            string tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
+            try {
+                File.WriteAllText(tmp, json, new System.Text.UTF8Encoding(false));
+                if (File.Exists(path)) {
+                    File.Replace(tmp, path, null);
+                } else {
+                    File.Move(tmp, path);
+                }
+            } finally {
+                if (File.Exists(tmp)) {
+                    try { File.Delete(tmp); } catch { }
+                }
+            }
         }
 
         public static PMSDKRigProfile Load(string path)
